@@ -1,7 +1,7 @@
 # Release 构建：推送 main、打 v* tag 或手动触发，产出 release APK。
 #
-# runner：java17 = 自建镜像 forgejo-jdk:17（Temurin 17 + node/git/curl/unzip/jq/make），
-# 镜像内无预装 JDK 21 与 Android SDK，现场下载 Adoptium JDK 21 与 cmdline-tools / android-37.2 / build-tools;37.0.0。
+# runner：java21 = 自建镜像 forgejo-jdk:21（Temurin 21 + node/git/curl/unzip/jq/make），
+# 镜像内已预装 JDK 21，仅需现场下载 Android cmdline-tools / android-37.2 / build-tools;37.0.0。
 # 签名：若配置了 Secrets（APKKEY_BASE64、APKKEY_PASSWORD、APKKEY_ALIAS），则使用固定签名；
 # 否则自动生成临时签名以保证首次 CI 可顺利产出可安装 APK。
 name: release
@@ -16,7 +16,7 @@ on:
 
 jobs:
   release:
-    runs-on: java17
+    runs-on: java21
     timeout-minutes: 45
     env:
       ANDROID_HOME: ${{ github.workspace }}/.android-sdk
@@ -26,20 +26,6 @@ jobs:
         uses: actions/checkout@v6
         with:
           persist-credentials: false
-
-      - name: 安装 JDK 21
-        shell: bash
-        run: |
-          set -eu
-          JDK_DIR="${{ github.workspace }}/.jdk21"
-          mkdir -p "$JDK_DIR"
-          curl -fsSL --retry 3 -o /tmp/jdk21.tar.gz \
-            "https://api.adoptium.net/v3/binary/latest/21/ga/linux/x64/jdk/hotspot/normal/eclipse"
-          tar -xzf /tmp/jdk21.tar.gz -C "$JDK_DIR" --strip-components=1
-          rm -f /tmp/jdk21.tar.gz
-          echo "JAVA_HOME=$JDK_DIR" >> "$GITHUB_ENV"
-          echo "$JDK_DIR/bin" >> "$GITHUB_PATH"
-          "$JDK_DIR/bin/java" -version
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
@@ -105,12 +91,16 @@ jobs:
           set -eu
           APK=app/build/outputs/apk/release/app-release.apk
           test -f "$APK"
-          unzip -p "$APK" META-INF/xposed/java_init.list | tr -d '\r' | grep -qx 'io.github.oplusprivacyguard.MainHook'
-          unzip -p "$APK" META-INF/xposed/module.prop | tr -d '\r' | grep -qx 'targetApiVersion=102'
-          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libdexkit.so'
+          init_list=$(unzip -p "$APK" META-INF/xposed/java_init.list | tr -d '\r')
+          printf '%s\n' "$init_list" | grep -Fx 'io.github.oplusprivacyguard.MainHook' >/dev/null
+          module_prop=$(unzip -p "$APK" META-INF/xposed/module.prop | tr -d '\r')
+          printf '%s\n' "$module_prop" | grep -Fx 'targetApiVersion=102' >/dev/null
+          apk_listing=$(unzip -l "$APK")
+          printf '%s\n' "$apk_listing" | grep -F 'lib/arm64-v8a/libdexkit.so' >/dev/null
           APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
-          "$APKSIGNER" verify --print-certs "$APK"
-          digest=$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n1)
+          certs=$("$APKSIGNER" verify --print-certs "$APK")
+          printf '%s\n' "$certs"
+          digest=$(printf '%s\n' "$certs" | awk '/^Signer #1 certificate SHA-256 digest: / && !seen { sub(/^Signer #1 certificate SHA-256 digest: /, ""); print; seen=1 }')
           echo "cert sha256: $digest"
 
       - name: 收集产物

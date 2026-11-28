@@ -79,7 +79,7 @@ class MainHook : XposedModule() {
             return
         }
 
-        val apkPath = param.applicationInfo?.sourceDir
+        val apkPath = param.applicationInfo.sourceDir
         runCatching {
             val bridge = (if (!apkPath.isNullOrEmpty()) DexKitBridge.create(apkPath) else null)
                 ?: DexKitBridge.create(param.classLoader, true)

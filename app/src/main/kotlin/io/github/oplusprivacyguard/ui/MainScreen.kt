@@ -110,7 +110,7 @@ fun MainScreen(
         (service.frameworkProperties and XposedService.PROP_CAP_REMOTE) != 0L
     val remotePrefs = remember(service, supportsRemotePrefs) {
         if (supportsRemotePrefs) {
-            runCatching { service!!.getRemotePreferences(PrefsKeys.GROUP_CONFIG) }.getOrNull()
+            runCatching { service.getRemotePreferences(PrefsKeys.GROUP_CONFIG) }.getOrNull()
         } else {
             null
         }
@@ -451,7 +451,7 @@ private fun StatusTab(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isActive) "模块已激活 (API ${service!!.apiVersion})" else "等待 Xposed 框架连接",
+                            text = if (isActive) "模块已激活 (API ${service.apiVersion})" else "等待 Xposed 框架连接",
                             style = MiuixTheme.textStyles.title4,
                             fontWeight = FontWeight.SemiBold,
                             color = if (isActive) {
@@ -463,11 +463,11 @@ private fun StatusTab(
                         Spacer(modifier = Modifier.height(4.dp))
                         val desc = if (isActive) {
                             val props = buildList {
-                                if ((service!!.frameworkProperties and XposedService.PROP_CAP_SYSTEM) != 0L) add("System")
+                                if ((service.frameworkProperties and XposedService.PROP_CAP_SYSTEM) != 0L) add("System")
                                 if ((service.frameworkProperties and XposedService.PROP_CAP_REMOTE) != 0L) add("RemotePrefs")
                                 if ((service.frameworkProperties and XposedService.PROP_RT_API_PROTECTION) != 0L) add("ApiProtect")
                             }.ifEmpty { listOf("Standard") }
-                            "${service!!.frameworkName} ${service.frameworkVersion} (${service.frameworkVersionCode})\n" +
+                            "${service.frameworkName} ${service.frameworkVersion} (${service.frameworkVersionCode})\n" +
                                 "特性: ${props.joinToString(" · ")} | 已授权 ${approvedScopes.size}/${ScopeCatalog.ALL.size} | 活跃进程 ${runningProcessNames.size}"
                         } else {
                             "请在 LSPosed 管理器中启用 OplusPrivacyGuard，勾选目标系统组件并重启对应进程或整机。"
@@ -498,7 +498,7 @@ private fun StatusTab(
                         )
                         TextButton(
                             text = "热重载 (${runningProcessNames.size})",
-                            enabled = service!!.apiVersion >= XposedService.API_102 && runningProcessNames.isNotEmpty(),
+                            enabled = service.apiVersion >= XposedService.API_102 && runningProcessNames.isNotEmpty(),
                             onClick = onHotReload,
                             colors = ButtonDefaults.textButtonColorsPrimary(),
                             modifier = Modifier.weight(1f),
