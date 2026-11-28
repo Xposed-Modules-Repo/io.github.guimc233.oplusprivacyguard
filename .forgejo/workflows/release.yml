@@ -1,0 +1,113 @@
+# Release 构建：打 v* tag 或手动触发，产出 release APK。
+#
+# runner：java17 = 自建镜像 forgejo-jdk:17（Temurin 17 + node/git/curl/unzip/jq/make），
+# 镜像内无预装 Android SDK，按同款方式现场安装 cmdline-tools 与 android-35 / build-tools;35.0.0。
+# 签名：若配置了 Secrets（APKKEY_BASE64、APKKEY_PASSWORD、APKKEY_ALIAS），则使用固定签名；
+# 否则自动生成临时签名以保证首次 CI 可顺利产出可安装 APK。
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: java17
+    timeout-minutes: 45
+    env:
+      ANDROID_HOME: ${{ github.workspace }}/.android-sdk
+      GRADLE_USER_HOME: ${{ github.workspace }}/.gradle-ci
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.11.1'
+
+      - name: 安装 Android SDK
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -fsSL --retry 3 -o /tmp/android-tools.zip \
+            https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
+          echo '4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  /tmp/android-tools.zip' | sha256sum -c -
+          unzip -q /tmp/android-tools.zip -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+          set -o pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+            'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+
+      - name: 写入签名配置
+        shell: bash
+        env:
+          APKKEY_BASE64: ${{ secrets.APKKEY_BASE64 }}
+          APKKEY_PASSWORD: ${{ secrets.APKKEY_PASSWORD }}
+          APKKEY_ALIAS: ${{ secrets.APKKEY_ALIAS }}
+        run: |
+          set -eu
+          if [ -n "${APKKEY_BASE64:-}" ] && [ -n "${APKKEY_PASSWORD:-}" ] && [ -n "${APKKEY_ALIAS:-}" ]; then
+            printf '%s' "$APKKEY_BASE64" | tr -d '\r\n' | base64 -d > /tmp/ci-release.jks
+            cat > keystore.properties <<EOF
+          storeFile=/tmp/ci-release.jks
+          storePassword=$APKKEY_PASSWORD
+          keyAlias=$APKKEY_ALIAS
+          keyPassword=$APKKEY_PASSWORD
+          EOF
+            echo "使用 Secrets 固定签名 keystore: $(wc -c < /tmp/ci-release.jks) bytes"
+          else
+            echo "未检测到完整的 APKKEY_* Secrets，生成临时 release keystore 供本次构建签名"
+            rm -f /tmp/ci-release.jks
+            keytool -genkeypair -v \
+              -keystore /tmp/ci-release.jks \
+              -storepass android -keypass android \
+              -alias oplusprivacyguard \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=OplusPrivacyGuard, OU=CI, O=Local, L=CN, S=CN, C=CN"
+            cat > keystore.properties <<'EOF'
+          storeFile=/tmp/ci-release.jks
+          storePassword=android
+          keyAlias=oplusprivacyguard
+          keyPassword=android
+          EOF
+          fi
+
+      - name: 构建 release
+        run: gradle --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx2g :app:assembleRelease
+
+      - name: 校验 Xposed 入口与签名
+        shell: bash
+        run: |
+          set -eu
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          unzip -p "$APK" assets/xposed_init | grep -qx 'io.github.oplusprivacyguard.MainHook'
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$APKSIGNER" verify --print-certs "$APK"
+          digest=$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n1)
+          echo "cert sha256: $digest"
+
+      - name: 收集产物
+        shell: bash
+        run: |
+          set -eu
+          short=$(git rev-parse --short HEAD)
+          cp app/build/outputs/apk/release/app-release.apk "oplusprivacyguard-$short-release.apk"
+          sha256sum "oplusprivacyguard-$short-release.apk" | tee "oplusprivacyguard-$short-release.apk.sha256"
+          ls -la *.apk *.sha256
+
+      - name: 上传 artifact
+        uses: actions/upload-artifact@v3
+        with:
+          name: oplusprivacyguard-release
+          path: |
+            oplusprivacyguard-*-release.apk
+            oplusprivacyguard-*-release.apk.sha256
+          if-no-files-found: error
