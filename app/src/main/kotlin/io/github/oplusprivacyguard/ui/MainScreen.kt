@@ -12,13 +12,16 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,10 +59,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.libxposed.service.HotReloadResult
 import io.github.libxposed.service.XposedService
 import io.github.oplusprivacyguard.BuildConfig
 import io.github.oplusprivacyguard.HitCountStore
@@ -70,7 +72,6 @@ import io.github.oplusprivacyguard.ShizukuHelper
 import io.github.oplusprivacyguard.ShizukuStatus
 import io.github.oplusprivacyguard.model.ScopeCatalog
 import io.github.oplusprivacyguard.model.ScopeCategory
-import io.github.oplusprivacyguard.model.ScopeSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -92,6 +93,7 @@ import top.yukonga.miuix.kmp.basic.SearchBar
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -110,7 +112,6 @@ import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.absoluteValue
 
 @Composable
@@ -129,7 +130,6 @@ fun MainScreen(
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
 
     val pagerState = rememberPagerState(pageCount = { 3 })
-    var selectedSpec by remember { mutableStateOf<ScopeSpec?>(null) }
     var showRestartDialog by remember { mutableStateOf(false) }
     var showResetHitsDialog by remember { mutableStateOf(false) }
 
@@ -144,10 +144,16 @@ fun MainScreen(
     }
 
     var masterEnabled by remember(remotePrefs) {
-        mutableStateOf(remotePrefs?.getBoolean(PrefsKeys.KEY_MASTER_ENABLED, true) ?: true)
+        mutableStateOf(
+            remotePrefs?.getBoolean(PrefsKeys.KEY_MASTER_ENABLED, PrefsKeys.DEFAULT_MASTER_ENABLED)
+                ?: PrefsKeys.DEFAULT_MASTER_ENABLED,
+        )
     }
     var verboseLog by remember(remotePrefs) {
-        mutableStateOf(remotePrefs?.getBoolean(PrefsKeys.KEY_VERBOSE_LOG, true) ?: true)
+        mutableStateOf(
+            remotePrefs?.getBoolean(PrefsKeys.KEY_VERBOSE_LOG, PrefsKeys.DEFAULT_VERBOSE_LOG)
+                ?: PrefsKeys.DEFAULT_VERBOSE_LOG,
+        )
     }
 
     val scopeSwitchStates = remember {
@@ -190,8 +196,14 @@ fun MainScreen(
             emptySet()
         }
         remotePrefs?.let { prefs ->
-            masterEnabled = prefs.getBoolean(PrefsKeys.KEY_MASTER_ENABLED, true)
-            verboseLog = prefs.getBoolean(PrefsKeys.KEY_VERBOSE_LOG, true)
+            masterEnabled = prefs.getBoolean(
+                PrefsKeys.KEY_MASTER_ENABLED,
+                PrefsKeys.DEFAULT_MASTER_ENABLED,
+            )
+            verboseLog = prefs.getBoolean(
+                PrefsKeys.KEY_VERBOSE_LOG,
+                PrefsKeys.DEFAULT_VERBOSE_LOG,
+            )
             ScopeCatalog.ALL.forEach { spec ->
                 scopeSwitchStates[spec.packageName] =
                     prefs.getBoolean(PrefsKeys.scopeKey(spec.packageName), spec.defaultEnabled)
@@ -241,46 +253,6 @@ fun MainScreen(
         )
     }
 
-    fun triggerHotReload() {
-        if (service == null) {
-            showMessage("未连接 Xposed 服务")
-            return
-        }
-        if (service.apiVersion < XposedService.API_102) {
-            showMessage("当前框架 API ${service.apiVersion} 不支持热重载，可使用 Shizuku 重启作用域")
-            return
-        }
-        val targets = runCatching { service.runningTargets }.getOrDefault(emptyList())
-        if (targets.isEmpty()) {
-            showMessage("当前没有正在运行的目标作用域进程")
-            return
-        }
-        val total = targets.size
-        val done = AtomicInteger(0)
-        val ok = AtomicInteger(0)
-        val failMessages = mutableListOf<String>()
-        for (target in targets) {
-            service.hotReloadModule(target, null) { hookedTarget, result ->
-                if (result.status() == HotReloadResult.Status.SUCCEEDED) {
-                    ok.incrementAndGet()
-                } else {
-                    synchronized(failMessages) {
-                        failMessages += "${hookedTarget.processName}: ${result.status()}"
-                    }
-                }
-                if (done.incrementAndGet() == total) {
-                    refreshAllState()
-                    val summary = if (failMessages.isEmpty()) {
-                        "热重载完成：成功 $ok/$total 个进程"
-                    } else {
-                        "热重载完成：$ok/$total 成功 (${failMessages.first()})"
-                    }
-                    showMessage(summary)
-                }
-            }
-        }
-    }
-
     fun updateMasterEnabled(enabled: Boolean) {
         masterEnabled = enabled
         remotePrefs?.edit()?.putBoolean(PrefsKeys.KEY_MASTER_ENABLED, enabled)?.apply()
@@ -292,6 +264,9 @@ fun MainScreen(
     fun updateVerboseLog(enabled: Boolean) {
         verboseLog = enabled
         remotePrefs?.edit()?.putBoolean(PrefsKeys.KEY_VERBOSE_LOG, enabled)?.apply()
+        if (remotePrefs == null) {
+            showMessage("未连接远程配置服务，仅本地预览状态已变更")
+        }
     }
 
     fun updateScopeEnabled(packageName: String, enabled: Boolean) {
@@ -358,21 +333,17 @@ fun MainScreen(
                         service = service,
                         hitStats = hitStats,
                         shizukuStatus = shizukuStatus,
-                        supportsRemotePrefs = supportsRemotePrefs,
                         approvedScopes = approvedScopes,
                         runningProcessNames = runningProcessNames,
                         masterEnabled = masterEnabled,
-                        verboseLog = verboseLog,
                         onRefresh = ::refreshAllState,
-                        onMasterEnabledChange = ::updateMasterEnabled,
-                        onVerboseLogChange = ::updateVerboseLog,
                         onRequestMissingScopes = {
                             val missing = ScopeCatalog.ALL.map { it.packageName }
                                 .filter { it !in approvedScopes }
                             requestScopes(missing)
                         },
-                        onHotReload = ::triggerHotReload,
                         onOpenScopesTab = { animateToTab(1) },
+                        onOpenSettingsTab = { animateToTab(2) },
                         onResetHitsRequest = { showResetHitsDialog = true },
                         onShizukuAction = {
                             when (shizukuStatus) {
@@ -386,78 +357,28 @@ fun MainScreen(
                     1 -> ScopesTab(
                         paddingValues = paddingValues,
                         scrollBehavior = scrollBehavior,
+                        service = service,
                         approvedScopes = approvedScopes,
                         runningProcessNames = runningProcessNames,
                         hitStats = hitStats,
                         scopeSwitchStates = scopeSwitchStates,
                         onScopeToggle = ::updateScopeEnabled,
-                        onOpenDetails = { selectedSpec = it },
+                        onRequestScope = { pkg -> requestScopes(listOf(pkg)) },
                     )
 
                     else -> SettingsTab(
                         paddingValues = paddingValues,
                         scrollBehavior = scrollBehavior,
+                        supportsRemotePrefs = supportsRemotePrefs,
+                        masterEnabled = masterEnabled,
+                        verboseLog = verboseLog,
+                        todayHits = hitStats.todayHits,
+                        totalHits = hitStats.totalHits,
                         themeMode = themeMode,
+                        onMasterEnabledChange = ::updateMasterEnabled,
+                        onVerboseLogChange = ::updateVerboseLog,
+                        onResetHitsRequest = { showResetHitsDialog = true },
                         onThemeModeChange = onThemeModeChange,
-                    )
-                }
-            }
-        }
-
-        val detail = selectedSpec
-        OverlayDialog(
-            title = detail?.title,
-            summary = detail?.packageName,
-            show = detail != null,
-            onDismissRequest = { selectedSpec = null },
-        ) {
-            if (detail != null) {
-                Text(
-                    text = detail.summary,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Card(
-                    colors = CardDefaults.defaultColors(
-                        color = MiuixTheme.colorScheme.secondaryContainer,
-                    ),
-                    insideMargin = PaddingValues(14.dp),
-                ) {
-                    Text(
-                        text = "DexKit 动态字节码匹配规则",
-                        style = MiuixTheme.textStyles.headline2,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    detail.dexKitRules.forEachIndexed { index, rule ->
-                        Text(
-                            text = "${index + 1}. $rule",
-                            style = MiuixTheme.textStyles.body2,
-                            modifier = Modifier.padding(vertical = 3.dp),
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (service != null && detail.packageName !in approvedScopes) {
-                        TextButton(
-                            text = "申请作用域",
-                            onClick = {
-                                requestScopes(listOf(detail.packageName))
-                                selectedSpec = null
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    TextButton(
-                        text = "关闭",
-                        onClick = { selectedSpec = null },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -482,7 +403,7 @@ fun MainScreen(
         OverlayDialog(
             show = showResetHitsDialog,
             title = "清零拦截统计",
-            summary = "确定清空累计的 ${hitStats.totalHits} 次隐私拦截计数记录吗？",
+            summary = "确定清空今日（${hitStats.todayHits} 次）及累计（${hitStats.totalHits} 次）隐私拦截统计记录吗？",
             onDismissRequest = { showResetHitsDialog = false },
         ) {
             Row(
@@ -517,17 +438,13 @@ private fun StatusTab(
     service: XposedService?,
     hitStats: HitStats,
     shizukuStatus: ShizukuStatus,
-    supportsRemotePrefs: Boolean,
     approvedScopes: Set<String>,
     runningProcessNames: Set<String>,
     masterEnabled: Boolean,
-    verboseLog: Boolean,
     onRefresh: () -> Unit,
-    onMasterEnabledChange: (Boolean) -> Unit,
-    onVerboseLogChange: (Boolean) -> Unit,
     onRequestMissingScopes: () -> Unit,
-    onHotReload: () -> Unit,
     onOpenScopesTab: () -> Unit,
+    onOpenSettingsTab: () -> Unit,
     onResetHitsRequest: () -> Unit,
     onShizukuAction: () -> Unit,
 ) {
@@ -545,12 +462,13 @@ private fun StatusTab(
     val approvedModuleCount = ScopeCatalog.ALL.count { it.packageName in approvedScopes }
     val missingRequiredCount = ScopeCatalog.ALL.count { !it.optional && it.packageName !in approvedScopes }
     val missingTotalCount = ScopeCatalog.ALL.size - approvedModuleCount
-    val activeHitPkgCount = hitStats.perPackage.count { it.value > 0L }
+    val todayHitPkgCount = hitStats.todayPerPackage.count { it.value > 0L }
+    val hasAnyHits = hitStats.totalHits > 0L || hitStats.todayHits > 0L
 
-    val animatedTotalHits by animateIntAsState(
-        targetValue = hitStats.totalHits.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+    val animatedTodayHits by animateIntAsState(
+        targetValue = hitStats.todayHits.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
         animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
-        label = "totalHitsAnim",
+        label = "todayHitsAnim",
     )
     val animatedApprovedCount by animateIntAsState(
         targetValue = approvedModuleCount,
@@ -592,83 +510,9 @@ private fun StatusTab(
                 ActivationCard(
                     service = service,
                     missingRequiredCount = missingRequiredCount,
+                    masterEnabled = masterEnabled,
                     onRequestMissingScopes = onRequestMissingScopes,
                 )
-            }
-
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        StatCard(
-                            title = "已拦截请求",
-                            value = animatedTotalHits.toString(),
-                            hint = if (activeHitPkgCount > 0) {
-                                "覆盖 $activeHitPkgCount 个组件 · 长按清零"
-                            } else {
-                                "实时统计命中拦截"
-                            },
-                            enabled = true,
-                            modifier = Modifier.weight(1f),
-                            onClick = onOpenScopesTab,
-                            onLongPress = if (hitStats.totalHits > 0L) onResetHitsRequest else null,
-                        )
-                        StatCard(
-                            title = "已授权作用域",
-                            value = "$animatedApprovedCount / ${ScopeCatalog.ALL.size}",
-                            hint = when {
-                                service == null -> "等待连接"
-                                missingTotalCount > 0 -> "点击补全 $missingTotalCount 项"
-                                else -> "查看全部作用域"
-                            },
-                            enabled = true,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                if (service != null && missingTotalCount > 0) {
-                                    onRequestMissingScopes()
-                                } else {
-                                    onOpenScopesTab()
-                                }
-                            },
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        StatCard(
-                            title = "活跃目标进程",
-                            value = animatedRunningCount.toString(),
-                            hint = when {
-                                service != null && service.apiVersion >= XposedService.API_102 && runningProcessNames.isNotEmpty() ->
-                                    "点击热重载模块"
-                                service != null -> "随目标进程启动"
-                                else -> "未连接"
-                            },
-                            enabled = service != null,
-                            modifier = Modifier.weight(1f),
-                            onClick = onHotReload,
-                        )
-                        StatCard(
-                            title = "一键重启作用域",
-                            value = when (shizukuStatus) {
-                                ShizukuStatus.READY -> "Shizuku"
-                                ShizukuStatus.NO_PERMISSION -> "待授权"
-                                ShizukuStatus.NOT_RUNNING -> "未运行"
-                            },
-                            hint = when (shizukuStatus) {
-                                ShizukuStatus.READY -> "强行停止并重载目标应用"
-                                ShizukuStatus.NO_PERMISSION -> "点击申请 Shizuku 权限"
-                                ShizukuStatus.NOT_RUNNING -> "请先启动 Shizuku 服务"
-                            },
-                            enabled = true,
-                            modifier = Modifier.weight(1f),
-                            onClick = onShizukuAction,
-                        )
-                    }
-                }
             }
 
             item {
@@ -684,9 +528,12 @@ private fun StatusTab(
                         colors = CardDefaults.defaultColors(
                             color = if (isDark) Color(0xFF36290E) else Color(0xFFFFF3D6),
                         ),
+                        pressFeedbackType = PressFeedbackType.Sink,
+                        showIndication = true,
+                        onClick = onOpenSettingsTab,
                     ) {
                         Text(
-                            text = "全局隐私拦截已暂停：所有已注入作用域将放行原始逻辑，可随时在下方恢复。",
+                            text = "全局隐私拦截已暂停：所有作用域当前放行原始逻辑，点击前往设置恢复。",
                             fontSize = 13.sp,
                             color = MiuixTheme.colorScheme.onSurface,
                         )
@@ -695,51 +542,71 @@ private fun StatusTab(
             }
 
             item {
-                SmallTitle(text = "实时策略控制")
-                Card {
-                    SwitchPreference(
-                        title = "全局启用隐私拦截",
-                        summary = if (supportsRemotePrefs) {
-                            "通过 Xposed RemotePreferences 与 SettingsHook 实时生效"
-                        } else {
-                            "需要框架支持 PROP_CAP_REMOTE（未绑定时按默认开启拦截）"
-                        },
-                        checked = masterEnabled,
-                        onCheckedChange = {
-                            haptic.performHapticFeedback(
-                                if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
-                            )
-                            onMasterEnabledChange(it)
-                        },
-                        startAction = {
-                            Icon(
-                                imageVector = MiuixIcons.Tune,
-                                contentDescription = null,
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.padding(end = 14.dp),
-                            )
-                        },
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    HeroHitsCard(
+                        todayHits = animatedTodayHits,
+                        totalHits = hitStats.totalHits,
+                        todayHitPkgCount = todayHitPkgCount,
+                        runningCount = animatedRunningCount,
+                        canReset = hasAnyHits,
+                        onClick = onOpenScopesTab,
+                        onLongPress = if (hasAnyHits) onResetHitsRequest else null,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                     )
-                    HorizontalDivider()
-                    SwitchPreference(
-                        title = "输出拦截命中日志",
-                        summary = "记录前 3 次及每 50 次拦截详情到 logcat (tag: OplusPrivacyGuard)",
-                        checked = verboseLog,
-                        onCheckedChange = {
-                            haptic.performHapticFeedback(
-                                if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
-                            )
-                            onVerboseLogChange(it)
-                        },
-                        startAction = {
-                            Icon(
-                                imageVector = MiuixIcons.Info,
-                                contentDescription = null,
-                                tint = MiuixTheme.colorScheme.onBackground,
-                                modifier = Modifier.padding(end = 14.dp),
-                            )
-                        },
-                    )
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CompactBentoCard(
+                            title = "已授权作用域",
+                            value = "$animatedApprovedCount / ${ScopeCatalog.ALL.size}",
+                            hint = when {
+                                service == null -> "等待连接 Xposed"
+                                missingTotalCount > 0 -> "点击补全 $missingTotalCount 项"
+                                else -> "全部作用域就绪"
+                            },
+                            highlightHint = service != null && missingTotalCount > 0,
+                            onClick = {
+                                if (service != null && missingTotalCount > 0) {
+                                    onRequestMissingScopes()
+                                } else {
+                                    onOpenScopesTab()
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
+
+                        CompactBentoCard(
+                            title = "重启作用域",
+                            value = when (shizukuStatus) {
+                                ShizukuStatus.READY -> "Shizuku 就绪"
+                                ShizukuStatus.NO_PERMISSION -> "Shizuku 待授权"
+                                ShizukuStatus.NOT_RUNNING -> "Shizuku 未运行"
+                            },
+                            hint = when (shizukuStatus) {
+                                ShizukuStatus.READY -> "强行停止并重载目标应用"
+                                ShizukuStatus.NO_PERMISSION -> "点击申请 Shizuku 权限"
+                                ShizukuStatus.NOT_RUNNING -> "请先启动 Shizuku 服务"
+                            },
+                            highlightHint = shizukuStatus != ShizukuStatus.NOT_RUNNING,
+                            onClick = onShizukuAction,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
+                    }
                 }
             }
 
@@ -755,6 +622,7 @@ private fun StatusTab(
 private fun ActivationCard(
     service: XposedService?,
     missingRequiredCount: Int,
+    masterEnabled: Boolean,
     onRequestMissingScopes: () -> Unit,
 ) {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
@@ -762,12 +630,12 @@ private fun ActivationCard(
 
     val targetContainerColor = when {
         service == null -> if (isDark) Color(0xFF341414) else Color(0xFFFFE5E3)
-        needsScopeFix -> if (isDark) Color(0xFF36290E) else Color(0xFFFFF3D6)
+        needsScopeFix || !masterEnabled -> if (isDark) Color(0xFF36290E) else Color(0xFFFFF3D6)
         else -> if (isDark) Color(0xFF17351F) else Color(0xFFDFFAE4)
     }
     val targetIconColor = when {
         service == null -> Color(0xFFFF5A52).copy(alpha = 0.78f)
-        needsScopeFix -> Color(0xFFF59E0B).copy(alpha = 0.80f)
+        needsScopeFix || !masterEnabled -> Color(0xFFF59E0B).copy(alpha = 0.80f)
         else -> Color(0xFF36D167).copy(alpha = 0.78f)
     }
     val containerColor by animateColorAsState(
@@ -783,12 +651,13 @@ private fun ActivationCard(
     val textColor = MiuixTheme.colorScheme.onSurface
     val iconRes = when {
         service == null -> R.drawable.ic_status_inactive
-        needsScopeFix -> R.drawable.ic_status_warning
+        needsScopeFix || !masterEnabled -> R.drawable.ic_status_warning
         else -> R.drawable.ic_status_active
     }
     val title = when {
         service == null -> "未激活"
         needsScopeFix -> "作用域未齐全"
+        !masterEnabled -> "已激活（已暂停）"
         else -> "已激活"
     }
     val line1 = when {
@@ -799,6 +668,7 @@ private fun ActivationCard(
     val line2 = when {
         service == null -> "请在管理器中启用模块并勾选作用域"
         needsScopeFix -> "缺少 $missingRequiredCount 个必选作用域 · 点击一键补全"
+        !masterEnabled -> "全局拦截开关已关闭 · 前往「设置」恢复"
         else -> "API ${service.apiVersion} · Settings 与字节码防护运行中"
     }
 
@@ -876,42 +746,103 @@ private fun ActivationCard(
 }
 
 @Composable
-private fun StatCard(
-    title: String,
-    value: String,
-    hint: String,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
+private fun HeroHitsCard(
+    todayHits: Int,
+    totalHits: Long,
+    todayHitPkgCount: Int,
+    runningCount: Int,
+    canReset: Boolean,
     onClick: () -> Unit,
-    onLongPress: (() -> Unit)? = null,
+    onLongPress: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     Card(
         modifier = modifier,
         insideMargin = PaddingValues(16.dp),
-        pressFeedbackType = if (enabled) PressFeedbackType.Tilt else PressFeedbackType.None,
-        showIndication = enabled,
-        onClick = onClick.takeIf { enabled },
+        pressFeedbackType = PressFeedbackType.Tilt,
+        showIndication = true,
+        onClick = onClick,
         onLongPress = onLongPress,
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Text(
+                text = "今日拦截请求",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = todayHits.toString(),
+                fontSize = 34.sp,
+                fontWeight = FontWeight.Bold,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = if (totalHits > 0L) {
+                    "覆盖 $todayHitPkgCount 个组件 · 累计 $totalHits"
+                } else {
+                    "活跃进程 $runningCount · 实时统计命中"
+                },
+                fontSize = 12.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = if (canReset) "点击查看明细 · 长按清零" else "点击查看作用域明细",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactBentoCard(
+    title: String,
+    value: String,
+    hint: String,
+    highlightHint: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        pressFeedbackType = PressFeedbackType.Tilt,
+        showIndication = true,
+        onClick = onClick,
     ) {
         Text(
             text = title,
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.Medium,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = value,
-            fontSize = 24.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
             color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = hint,
-            fontSize = 12.sp,
-            color = MiuixTheme.colorScheme.primary.takeIf { enabled }
+            fontSize = 11.5.sp,
+            color = MiuixTheme.colorScheme.primary.takeIf { highlightHint }
                 ?: MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -952,7 +883,9 @@ private fun RestartScopesDialog(
         onDismissRequest = { if (!isRunningCmd) onDismiss() },
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             TextButton(
@@ -993,6 +926,9 @@ private fun RestartScopesDialog(
         ) {
             items(selectableTargets, key = { it.packageName }) { spec ->
                 val checked = selected[spec.packageName] == true
+                val active = runningProcessNames.any { p ->
+                    p == spec.packageName || p.startsWith("${spec.packageName}:")
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1000,19 +936,49 @@ private fun RestartScopesDialog(
                         .clickable(enabled = !isRunningCmd, role = Role.Checkbox) {
                             selected[spec.packageName] = !checked
                         }
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    AppIconImage(
+                        packageName = spec.packageName,
+                        fallbackLabel = spec.title,
+                        size = 34.dp,
+                        cornerRadius = 9.dp,
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (spec.persistent) "${spec.title} (核心)" else spec.title,
-                            style = MiuixTheme.textStyles.headline2,
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = spec.title,
+                                style = MiuixTheme.textStyles.headline2,
+                                color = MiuixTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (spec.persistent) {
+                                StatusPill(
+                                    text = "核心",
+                                    containerColor = MiuixTheme.colorScheme.secondaryContainer,
+                                    contentColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            } else if (active) {
+                                StatusPill(
+                                    text = "运行中",
+                                    containerColor = Color(0xFF16A34A).copy(alpha = 0.14f),
+                                    contentColor = Color(0xFF16A34A),
+                                )
+                            }
+                        }
                         Text(
                             text = spec.packageName,
                             style = MiuixTheme.textStyles.footnote1,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -1067,13 +1033,17 @@ private fun EnvironmentInfoCard(service: XposedService?) {
     }
     Card(
         modifier = Modifier.fillMaxWidth(),
-        insideMargin = PaddingValues(16.dp),
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
     ) {
         InfoRow("模块版本", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        HorizontalDivider()
         InfoRow("Xposed 框架", frameworkDesc)
+        HorizontalDivider()
         InfoRow("系统版本", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-        InfoRow("系统版本号", Build.VERSION.INCREMENTAL.ifBlank { "-" })
-        InfoRow("设备型号", Build.MODEL.ifBlank { "-" }, bottomPadding = 0.dp)
+        HorizontalDivider()
+        InfoRow("系统构建", Build.VERSION.INCREMENTAL.ifBlank { "-" })
+        HorizontalDivider()
+        InfoRow("设备型号", Build.MODEL.ifBlank { "-" })
     }
 }
 
@@ -1081,39 +1051,51 @@ private fun EnvironmentInfoCard(service: XposedService?) {
 private fun InfoRow(
     title: String,
     content: String,
-    bottomPadding: Dp = 16.dp,
 ) {
-    Text(
-        text = title,
-        fontSize = 15.sp,
-        fontWeight = FontWeight.Medium,
-        color = MiuixTheme.colorScheme.onSurface,
-    )
-    Text(
-        text = content,
-        fontSize = 13.sp,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier.padding(top = 2.dp, bottom = bottomPadding),
-    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = content,
+            fontSize = 13.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
 private fun ScopesTab(
     paddingValues: PaddingValues,
     scrollBehavior: ScrollBehavior,
+    service: XposedService?,
     approvedScopes: Set<String>,
     runningProcessNames: Set<String>,
     hitStats: HitStats,
     scopeSwitchStates: Map<String, Boolean>,
     onScopeToggle: (String, Boolean) -> Unit,
-    onOpenDetails: (ScopeSpec) -> Unit,
+    onRequestScope: (String) -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     var categoryIndex by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var searchExpanded by remember { mutableStateOf(false) }
 
     val tabTitles = remember {
-        listOf("全部", "埋点", "广告", "AI", "诊断")
+        listOf("全部", "埋点", "广告", "AI", "工具")
     }
 
     val filteredScopes = remember(categoryIndex, searchQuery) {
@@ -1150,13 +1132,13 @@ private fun ScopesTab(
                         onSearch = { searchExpanded = false },
                         expanded = searchExpanded,
                         onExpandedChange = { searchExpanded = it },
-                        label = "搜索包名或拦截项",
+                        label = "搜索包名或拦截组件 (${ScopeCatalog.ALL.size})",
                     )
                 },
                 expanded = searchExpanded,
                 onExpandedChange = { searchExpanded = it },
             ) {
-                // Results are dynamically filtered in the main list below.
+                // Results are filtered inline below.
             }
         }
 
@@ -1174,35 +1156,124 @@ private fun ScopesTab(
             val isRunning = runningProcessNames.any { proc ->
                 proc == spec.packageName || proc.startsWith("${spec.packageName}:")
             }
-            val pkgHits = hitStats.perPackage[spec.packageName] ?: 0L
-            val statusBadge = buildString {
-                append(spec.packageName)
-                if (spec.optional) append(" · 可选")
-                if (isRunning) {
-                    append(" · 运行中")
-                } else if (isApproved) {
-                    append(" · 已授权")
-                } else if (approvedScopes.isNotEmpty()) {
-                    append(" · 未勾选")
-                }
-                if (pkgHits > 0L) {
-                    append(" · 已拦截 $pkgHits 次")
-                }
-            }
+            val todayPkgHits = hitStats.todayPerPackage[spec.packageName] ?: 0L
+            val totalPkgHits = hitStats.perPackage[spec.packageName] ?: 0L
             val checked = scopeSwitchStates[spec.packageName] ?: spec.defaultEnabled
 
-            Card(modifier = Modifier.animateItem()) {
-                SwitchPreference(
-                    title = spec.title,
-                    summary = "$statusBadge\n${spec.summary}",
-                    checked = checked,
-                    onCheckedChange = { onScopeToggle(spec.packageName, it) },
-                )
-                HorizontalDivider()
-                ArrowPreference(
-                    title = "查看 DexKit 动态匹配规则 (${spec.dexKitRules.size})",
-                    onClick = { onOpenDetails(spec) },
-                )
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateItem(),
+                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                pressFeedbackType = PressFeedbackType.Sink,
+                showIndication = true,
+                onClick = {
+                    if (service != null && !isApproved) {
+                        onRequestScope(spec.packageName)
+                    } else {
+                        val next = !checked
+                        haptic.performHapticFeedback(
+                            if (next) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
+                        )
+                        onScopeToggle(spec.packageName, next)
+                    }
+                },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppIconImage(
+                        packageName = spec.packageName,
+                        fallbackLabel = spec.title,
+                        size = 42.dp,
+                        cornerRadius = 11.dp,
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = spec.title,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MiuixTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (isRunning) {
+                                StatusPill(
+                                    text = "运行中",
+                                    containerColor = Color(0xFF16A34A).copy(alpha = if (isDark) 0.24f else 0.14f),
+                                    contentColor = if (isDark) Color(0xFF4ADE80) else Color(0xFF15803D),
+                                )
+                            } else if (service != null && !isApproved) {
+                                StatusPill(
+                                    text = "未勾选",
+                                    containerColor = Color(0xFFF59E0B).copy(alpha = if (isDark) 0.24f else 0.16f),
+                                    contentColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
+                                )
+                            }
+                            if (spec.optional) {
+                                StatusPill(
+                                    text = "可选",
+                                    containerColor = MiuixTheme.colorScheme.secondaryContainer,
+                                    contentColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 2.dp),
+                        ) {
+                            Text(
+                                text = spec.packageName,
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (todayPkgHits > 0L) {
+                                StatusPill(
+                                    text = "今日 $todayPkgHits",
+                                    containerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                    contentColor = MiuixTheme.colorScheme.primary,
+                                )
+                            } else if (totalPkgHits > 0L) {
+                                StatusPill(
+                                    text = "累计 $totalPkgHits",
+                                    containerColor = MiuixTheme.colorScheme.secondaryContainer,
+                                    contentColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = spec.summary,
+                            fontSize = 12.5.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = checked,
+                        onCheckedChange = { next ->
+                            haptic.performHapticFeedback(
+                                if (next) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
+                            )
+                            onScopeToggle(spec.packageName, next)
+                        },
+                    )
+                }
             }
         }
 
@@ -1221,12 +1292,43 @@ private fun ScopesTab(
 }
 
 @Composable
+private fun StatusPill(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(containerColor)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = text,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun SettingsTab(
     paddingValues: PaddingValues,
     scrollBehavior: ScrollBehavior,
+    supportsRemotePrefs: Boolean,
+    masterEnabled: Boolean,
+    verboseLog: Boolean,
+    todayHits: Long,
+    totalHits: Long,
     themeMode: Int,
+    onMasterEnabledChange: (Boolean) -> Unit,
+    onVerboseLogChange: (Boolean) -> Unit,
+    onResetHitsRequest: () -> Unit,
     onThemeModeChange: (Int) -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     val themeOptions = remember {
         listOf("跟随系统", "浅色模式", "深色模式", "Monet 动态配色")
     }
@@ -1243,6 +1345,61 @@ private fun SettingsTab(
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
     ) {
+        item {
+            SmallTitle(text = "拦截策略")
+            Card {
+                SwitchPreference(
+                    title = "全局启用隐私拦截",
+                    summary = if (supportsRemotePrefs) {
+                        "通过 Xposed RemotePreferences 与 SettingsHook 实时生效"
+                    } else {
+                        "需要框架支持 PROP_CAP_REMOTE（未绑定时按默认开启拦截）"
+                    },
+                    checked = masterEnabled,
+                    onCheckedChange = {
+                        haptic.performHapticFeedback(
+                            if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
+                        )
+                        onMasterEnabledChange(it)
+                    },
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Tune,
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.onBackground,
+                            modifier = Modifier.padding(end = 14.dp),
+                        )
+                    },
+                )
+                HorizontalDivider()
+                SwitchPreference(
+                    title = "输出拦截命中日志",
+                    summary = "默认关闭；开启后输出详情至 logcat (tag: OplusPrivacyGuard)",
+                    checked = verboseLog,
+                    onCheckedChange = {
+                        haptic.performHapticFeedback(
+                            if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
+                        )
+                        onVerboseLogChange(it)
+                    },
+                    startAction = {
+                        Icon(
+                            imageVector = MiuixIcons.Info,
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.onBackground,
+                            modifier = Modifier.padding(end = 14.dp),
+                        )
+                    },
+                )
+                HorizontalDivider()
+                ArrowPreference(
+                    title = "清零拦截统计",
+                    summary = "今日拦截 $todayHits 次 · 累计拦截 $totalHits 次",
+                    onClick = onResetHitsRequest,
+                )
+            }
+        }
+
         item {
             SmallTitle(text = "外观与主题")
             Card {
@@ -1275,8 +1432,8 @@ private fun SettingsTab(
                 )
                 HorizontalDivider()
                 BasicComponent(
-                    title = "逆向基准机型",
-                    summary = "realme RMX8899 / RMX8899_16.0.9.410(CN01)",
+                    title = "热重载机制",
+                    summary = "模块更新时由 LSPosed 自动触发热重载 (autoHotReload)",
                 )
             }
         }

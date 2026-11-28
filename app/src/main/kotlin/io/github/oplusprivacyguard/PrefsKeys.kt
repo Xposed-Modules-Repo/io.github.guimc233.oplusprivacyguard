@@ -8,6 +8,9 @@ object PrefsKeys {
     const val KEY_MASTER_ENABLED = "master_enabled"
     const val KEY_VERBOSE_LOG = "verbose_log"
 
+    const val DEFAULT_MASTER_ENABLED = true
+    const val DEFAULT_VERBOSE_LOG = false
+
     const val UI_PREFS = "ui_prefs"
     const val KEY_THEME_MODE = "theme_mode"
 

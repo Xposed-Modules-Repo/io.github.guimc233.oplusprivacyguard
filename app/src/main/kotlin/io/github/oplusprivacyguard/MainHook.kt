@@ -165,8 +165,8 @@ class MainHook : XposedModule() {
     }
 
     private fun isScopeActive(packageName: String): Boolean {
-        val prefs = remotePrefs ?: return true
-        val master = prefs.getBoolean(PrefsKeys.KEY_MASTER_ENABLED, true)
+        val prefs = remotePrefs ?: return PrefsKeys.DEFAULT_MASTER_ENABLED
+        val master = prefs.getBoolean(PrefsKeys.KEY_MASTER_ENABLED, PrefsKeys.DEFAULT_MASTER_ENABLED)
         if (!master) {
             return false
         }
@@ -175,7 +175,7 @@ class MainHook : XposedModule() {
     }
 
     private fun isVerboseLogging(): Boolean {
-        val prefs = remotePrefs ?: return true
-        return prefs.getBoolean(PrefsKeys.KEY_VERBOSE_LOG, true)
+        val prefs = remotePrefs ?: return PrefsKeys.DEFAULT_VERBOSE_LOG
+        return prefs.getBoolean(PrefsKeys.KEY_VERBOSE_LOG, PrefsKeys.DEFAULT_VERBOSE_LOG)
     }
 }

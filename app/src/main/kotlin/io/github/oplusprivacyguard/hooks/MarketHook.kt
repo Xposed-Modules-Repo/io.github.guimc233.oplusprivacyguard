@@ -81,14 +81,5 @@ object MarketHook {
                 usingStrings("syncClonedAppList appListJson.length=")
             }
         }
-
-        ctx.hookMethodsReturnNull("Market.permissionUsageSync") {
-            matcher {
-                usingStrings(
-                    "AppUsageStatsManager",
-                    "start queryAndAggregatePermissionUsageStats syncTime: ",
-                )
-            }
-        }
     }
 }

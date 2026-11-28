@@ -52,12 +52,5 @@ object PhoneManagerHook {
                 usingStrings("20092", "job_scan_finish_time_third_special_app_trigger")
             }
         }
-
-        ctx.hookMethodsWithConstant("PhoneManager.fraudDataSubmit", "") {
-            matcher {
-                returnType = "java.lang.Object"
-                usingStrings("https://virusinfo-sec.heytapmobi.com/api/v1/fraud-data/submit")
-            }
-        }
     }
 }

@@ -103,6 +103,20 @@ class HookContext(
             .onFailure { logWarn("Resolve failed [$label] ${methodData.descriptor}", it) }
             .getOrNull() ?: return false
 
+        val declaringClass = method.declaringClass
+        if (declaringClass.isSynthetic || declaringClass.name.contains("ExternalSynthetic")) {
+            logWarn("Skipped synthetic class method [$label] ${declaringClass.name}#${method.name}")
+            return false
+        }
+        if (method.parameterTypes.lastOrNull()?.name == "kotlin.coroutines.Continuation") {
+            logWarn("Skipped suspend method [$label] ${declaringClass.name}#${method.name}")
+            return false
+        }
+        if (constant != null && method.returnType == Any::class.java) {
+            logWarn("Skipped raw Object-returning method [$label] ${declaringClass.name}#${method.name}")
+            return false
+        }
+
         val signature = method.toGenericString()
         if (!hookedSignatures.add(signature)) {
             return false
