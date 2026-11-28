@@ -1,49 +1,54 @@
 # OplusPrivacyGuard
 
-面向 ColorOS / realme UI 16（逆向基线：`realme RMX8899` / `RMX8899_16.0.9.410(CN01)`）的模块化 LSPosed/Xposed 隐私保护模块，拦截系统预装组件中的遥测上报、用户体验开关绕过、系统广告标识暴露、后台位置/Wi-Fi/脱敏短信模型上传、应用安装云端上报，以及 AI 剪贴板监听与加密上报通道。
+面向 ColorOS / realme UI 16（逆向基线：`realme RMX8899` / `RMX8899_16.0.9.410(CN01)`）的现代化 Kotlin LSPosed/Xposed 隐私保护模块，采用 **libxposed API 102**、**DexKit 2.3.1** 动态字节码定位与 **Miuix 0.9.4** Compose UI，拦截系统预装组件中的遥测上报、用户体验开关绕过、系统广告标识暴露、后台位置/Wi-Fi/脱敏短信模型上传、应用安装云端上报，以及 AI 剪贴板监听与加密上报通道。
 
 > 完整设备运行时取证、402 个系统包统计、14 个重点组件逆向结论与已 Root 机型分级治理指南，详见 [AUDIT_FINDINGS.md](./AUDIT_FINDINGS.md)。
+
+## 2.0 架构特性
+
+- **纯 Kotlin 重构**：项目全部迁移至 Kotlin，基于 AGP `9.4.1` + Kotlin `2.4.20` + Java `21`。
+- **libxposed API 102**：采用 `META-INF/xposed/*`（`java_init.list`、`module.prop`、`scope.list`）声明式入口，支持 `PROTECTIVE` 异常隔离、模块热重载（`autoHotReload=true`）及 `RemotePreferences` 实时配置下发。
+- **DexKit 2.3.1 动态解析**：所有 11 个作用域 Hook 均改用 C++ DexKit 在运行时依据特征字符串、父类、返回类型与参数签名动态定位类/方法，告别硬编码混淆名，OTA 升级后无需逐一改写混淆映射。
+- **Miuix UI 控制面板**：基于 `top.yukonga.miuix.kmp`（`0.9.4`）提供框架激活状态检测、一键补全作用域、热重载运行中目标进程、实时全局/分包拦截开关、DexKit 规则详情弹窗与 ADB 治理命令一键复制。
 
 ## 重点发现：AI 剪贴板上传链路
 
 在对设备内 AI 组件静态反编译时发现，**真正执行“读取并加密上传剪贴板内容”的是 `com.oplus.metis`（Metis 场景感知引擎）与 `com.coloros.colordirectservice`（小布识屏）共同集成的文本意图模块**：
 
 1. **后台静默监听剪贴板（`com.oplus.metis`）**：
-   - `com.oplus.metis.v2.factstore.datacollect.deviceprofile.ClipBoardCollector.a()` 通过 Epona IPC 向 `com.oplus.appplatform` 注册 `android.content.ClipboardManager#addPrimaryClipChangedListener`（这正是 `dumpsys appops` 中频繁看到 `com.oplus.appplatform` 在后台以 `[pers-s]` 状态读取 `READ_CLIPBOARD` 的来源之一）。
-   - `TextIntentWorkerService.handleClipboard` 接收剪贴板变更文本。
+   - `ClipBoardCollector` 通过 Epona IPC 向 `com.oplus.appplatform` 注册 `android.content.ClipboardManager#addPrimaryClipChangedListener`。
 2. **双重 Base64 + AES128 加密上传剪贴板文本**：
-   - `com.oplus.textintent.common.utils.UserDataCollectionUtilManager.onClipboardTextReport` 对 `clipboardText` 进行双重 Base64（`toBase64Twice`）+ `AES128EncryptionHelper` 加密，写入 `clipboard_text` 字段，并调用 `onCommonWithClipboard` 通过 `OplusTrack`（`APP_ID = "20141"`、`CLIPBOARD_APP_ID = "153700"`、`eventId = "event_clipboard_text"`）送入 DCS 通道。
-   - `com.coloros.colordirectservice` 同样包含该套 `UserDataCollectionUtilManager` 上报与 `screen-report-cn.allawntech.com` 开关控制。
+   - `UserDataCollectionUtilManager.onClipboardTextReport` 对 `clipboardText` 进行双重 Base64 + `AES128EncryptionHelper` 加密，写入 `clipboard_text` 字段，并调用 `onCommonWithClipboard` 通过 `OplusTrack`（`APP_ID = "20141"`、`CLIPBOARD_APP_ID = "153700"`、`eventId = "event_clipboard_text"`）送入 DCS 通道。
+   - `com.coloros.colordirectservice` 同样包含该套文本意图上报与 `screen-report-cn.allawntech.com` 开关控制。
 
-## 拦截作用域（共 11 个系统包）
+## 拦截作用域（共 11 个系统包，全部由 DexKit 动态定位）
 
-| 作用域包名 | Hook 类 | 拦截的核心函数与行为 |
+| 作用域包名 | Hook 类 | 动态定位并拦截的核心行为 |
 |---|---|---|
-| `com.oplus.statistics.rom` | `StatisticsRomHook` | `ne.o` (`run/c/d/e`)、`fe.t` (`z/U/W/Y`)、`qe.f.B`、`qe.k.E`、`qe.q.D` —— 阻断 DCS 上行及用户体验计划关闭后的 AppList/DAU 绕过上报 |
-| `com.oplus.pantanal.ums` | `PantanalUmsHook` | `PhoneStateInfoUploader.c/d`（`report_position` & DCS `201560302` 经纬度+Wi-Fi SSID/BSSID）、`b.a`（`sms-model/v1/upload`）、`com.oplus.sdp.xi.b.c`（`getCategorys`） |
-| `com.opos.ads` | `AdsHook` | `p5.d.e`、`y4.a.a`（覆盖默认开启）、`q7.b.getAndroidInfo/getImei/getOuId/getDuId/getGuId/...` |
-| `com.heytap.market` | `MarketHook` | `MZMonitorImpl` (`a/b/c`) 秒针广告监测、`com.oplus.nearx.track.TrackApi` 按参数签名适配拦截、`a.a.a.jn0` 推送埋点 |
-| `com.heytap.openid` | `OpenIdHook` | `DcsHelper` 全量 OAID 扫描统计、`IdentifyManager.canFetchFromNet/queryDUIDFromNet`、`osec.kms.utils.DcsHelper` |
-| `com.oplus.deepthinker` | `DeepThinkerHook` | `DataUploadProcessorUtils.l/b`、`POIStatisticManager`、`UploadUtils.b`、`MetisDataToDcsKt.e`、`OBusManager`、`LabelManager.upload`、`y8.a.g/f`（保留本地闪记通知匹配） |
-| `com.oplus.dmp` | `DmpHook` | `com.oplus.oss.claw.update.d` (`F/G/w` -> `u.bot.heytapmobi.com`)、`com.heytap.log.uploader.UploadManager` 远程日志打捞上传 |
-| `com.android.packageinstaller` | `PackageInstallerHook` | `a1.a/b/c` (`doInBackground/c`) 云端风险/推荐接口、`e1.k.u`（屏蔽 OUID，返回 `"000000000000000"`），保留本地装包 |
-| `com.oplus.metis` | `MetisClipboardHook` | `UserDataCollectionUtilManager.onClipboardTextReport/onCommonWithClipboard/...`、`ClipboardCollectionHelper.handleDetectClipboardTextReport`、`ClipBoardCollector.a/collect` |
-| `com.coloros.colordirectservice` | `ColorDirectHook` | `UserDataCollectionUtilManager.onCommon/...`、`screenreport.f.a`（阻断 `screen-report-cn.allawntech.com`） |
-| `com.oplus.olc` | `OlcHook` | `OlcPushMessageService.processMessage`、`RetryLogUploadTaskManager.c/m`、`RetryUploadTaskManager.b`（可选作用域） |
+| `com.oplus.statistics.rom` | `StatisticsRomHook` | `UploadThread`、`DataCheck` 开关绕过判定、`AppListUpload` / `DauUpload` / `InstallUpload` |
+| `com.oplus.pantanal.ums` | `PantanalUmsHook` | `report_position`、DCS `201560302` 经纬度+Wi-Fi SSID/BSSID、`sms-model/v1/upload`、`getCategorys` |
+| `com.opos.ads` | `AdsHook` | `UserPermissionSwitchController` / `com_opos_ads_user_permission` 覆写、清空 `JSCommonEngine` 设备标识 |
+| `com.heytap.market` | `MarketHook` | `MZMonitorImpl` 秒针广告监测、`Nearx TrackApi` 全签名埋点、推送错误埋点 |
+| `com.heytap.openid` | `OpenIdHook` | `DcsHelper` 多用户 OAID 遍历上报、`KmsDcsHelper`、`IdentifyManager` 联网查询 DUID |
+| `com.oplus.deepthinker` | `DeepThinkerHook` | 28 类 `EventPacket` DCS 上传、`POIStatisticManager`、`UploadUtils`、`MetisDataToDcs`、`OBusManager`、`LabelManager`、`UserExpPlanSwitchUploadHelper`（保留本地闪记匹配） |
+| `com.oplus.dmp` | `DmpHook` | `ClawUploader` (`u.bot.heytapmobi.com`) 与 `UploadManager` 远程日志打捞上传 |
+| `com.android.packageinstaller` | `PackageInstallerHook` | 云端风险/存在性/推荐 `AsyncTask`（返回空串避免 NPE）、OUID 辅助函数返回全零，保留本地装包 |
+| `com.oplus.metis` | `MetisClipboardHook` | `UserDataCollectionUtilManager`、`ClipboardCollectionHelper`、`ClipBoardCollector`（阻断剪贴板监听与加密上报） |
+| `com.coloros.colordirectservice` | `ColorDirectHook` | `UserDataCollectionUtilManager` 与 `screen-report-cn.allawntech.com` 屏幕信息收集开关 |
+| `com.oplus.olc` | `OlcHook` | `OlcPushMessageService`、`RetryLogUploadTaskManager`、`RetryUploadTaskManager`（可选作用域） |
 
 ## CI 构建与固定签名（Forgejo Workflow）
 
-工作流文件位于 `.forgejo/workflows/release.yml`（触发条件：`v*` tag 或手动 `workflow_dispatch`）：
-- 如需后续升级覆盖安装不更换签名，可在私有仓库中放入 `ci/oplusprivacyguard-release.jks` 与 `ci/keystore.properties`（格式同 `storeFile=...`、`storePassword=...`、`keyAlias=...`、`keyPassword=...`）；
-- 若未提供 `ci/` 签名文件，CI 会自动生成临时 RSA Keystore 对 `app-release.apk` 完成签名并产出 `.apk` 与 `.sha256` artifact。
+工作流文件位于 `.forgejo/workflows/release.yml`（触发条件：`main` 分支推送、`v*` tag 或手动 `workflow_dispatch`）：
+- 自动安装 Adoptium JDK 21、Gradle 9.7.1 与 Android SDK `platforms;android-37.2` / `build-tools;37.0.0`；
+- 校验 APK 内 `META-INF/xposed/java_init.list`、`META-INF/xposed/module.prop` 与 `lib/arm64-v8a/libdexkit.so`；
+- 若未配置 `APKKEY_*` Secrets，则生成临时 RSA Keystore 对 `app-release.apk` 完成签名并产出 `.apk` 与 `.sha256` artifact。
 
 ## 激活与日志验证
 
-1. 从 Forgejo Actions 下载或本地用 Android Studio / Gradle 构建安装包后安装：`adb install -r oplusprivacyguard-*-release.apk`
-2. 打开 **LSPosed 管理器** → 启用 **OplusPrivacyGuard** → 确认已勾选上述作用域 → 重启手机（或逐个重启对应作用域应用）。
+1. 从 Forgejo Actions 下载安装包后安装：`adb install -r oplusprivacyguard-*-release.apk`
+2. 打开 **LSPosed 管理器** → 启用 **OplusPrivacyGuard** → 确认已勾选作用域（或打开模块 Miuix UI 点击“补全作用域”）→ 重启对应系统进程或整机。
 3. 实时查看拦截日志：
    ```bash
    adb logcat | grep OplusPrivacyGuard
    ```
-
-> **OTA 升级提示**：少数混淆类/方法名（如 `ne.o`、`fe.t`、`a1.a`、`y8.a`、`a.a.a.jn0`）针对构建版本 `RMX8899_16.0.9.410(CN01)` 实测提取；系统 OTA 升级后若部分 Hook 日志打印 `Class not found` 或 `No methods matched`，按新版本 APK 重新对照混淆名更新即可。
