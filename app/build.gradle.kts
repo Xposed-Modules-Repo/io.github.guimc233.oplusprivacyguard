@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.oplusprivacyguard"
+    namespace = "io.github.guimc233.oplusprivacyguard"
     buildToolsVersion = "37.0.0"
     compileSdk {
         version = release(37) {
@@ -15,7 +15,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.github.oplusprivacyguard"
+        applicationId = "io.github.guimc233.oplusprivacyguard"
         minSdk = 31
         targetSdk = 37
         versionCode = 2
@@ -87,6 +87,7 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.4")
     implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.4")
     implementation("top.yukonga.miuix.kmp:miuix-icons-android:0.9.4")
+    implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
