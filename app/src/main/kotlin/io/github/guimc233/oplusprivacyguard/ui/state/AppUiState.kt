@@ -196,11 +196,12 @@ class AppUiState(
     fun refreshAllState() {
         HitCountStore.reload(context)
         ShizukuHelper.refreshStatus()
-        approvedScopes = service?.let { s ->
+        val currentService = service
+        approvedScopes = currentService?.let { s ->
             runCatching { s.scope.toSet() }.getOrDefault(approvedScopes)
         }.orEmpty()
-        runningProcessNames = if (service != null && service.apiVersion >= XposedService.API_102) {
-            runCatching { service!!.runningTargets.map { it.processName }.toSet() }
+        runningProcessNames = if (currentService != null && currentService.apiVersion >= XposedService.API_102) {
+            runCatching { currentService.runningTargets.map { it.processName }.toSet() }
                 .getOrDefault(runningProcessNames)
         } else {
             emptySet()
