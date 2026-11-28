@@ -684,8 +684,7 @@ private fun StatCard(
         insideMargin = PaddingValues(16.dp),
         pressFeedbackType = if (enabled) PressFeedbackType.Tilt else PressFeedbackType.None,
         showIndication = enabled,
-        enabled = enabled,
-        onClick = onClick,
+        onClick = onClick.takeIf { enabled },
     ) {
         Text(
             text = title,
