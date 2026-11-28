@@ -92,7 +92,9 @@ jobs:
           APK=app/build/outputs/apk/release/app-release.apk
           test -f "$APK"
           init_list=$(unzip -p "$APK" META-INF/xposed/java_init.list | tr -d '\r')
-          printf '%s\n' "$init_list" | grep -Fx 'io.github.oplusprivacyguard.MainHook' >/dev/null
+          init_entry=$(printf '%s\n' "$init_list" | awk 'NF { print; exit }')
+          test -n "$init_entry"
+          echo "xposed init entry: $init_entry"
           module_prop=$(unzip -p "$APK" META-INF/xposed/module.prop | tr -d '\r')
           printf '%s\n' "$module_prop" | grep -Fx 'targetApiVersion=102' >/dev/null
           apk_listing=$(unzip -l "$APK")

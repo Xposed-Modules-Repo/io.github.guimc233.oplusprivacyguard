@@ -67,6 +67,37 @@ class HookContext(
         logInfo("Hooked $count/${matches.size} method(s) [$label]")
     }
 
+    fun hookMethodDirect(
+        label: String,
+        method: Method,
+        handle: (XposedInterface.Chain) -> Any?,
+    ): Boolean {
+        val signature = method.toGenericString()
+        if (!hookedSignatures.add(signature)) {
+            return false
+        }
+
+        return runCatching {
+            module.hook(method)
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept { chain ->
+                    if (!isEnabledProvider()) {
+                        chain.proceed()
+                    } else {
+                        handle(chain)
+                    }
+                }
+            true
+        }.onFailure {
+            logWarn("Direct hook failed [$label] $signature", it)
+        }.getOrDefault(false)
+    }
+
+    fun notifyBlocked(label: String, detail: String, args: List<Any?>) {
+        HitCounterClient.onBlocked(packageName, args)
+        recordHit(label, detail)
+    }
+
     private fun hookMethodData(label: String, methodData: MethodData, constant: Any?): Boolean {
         val method: Method = runCatching { methodData.getMethodInstance(classLoader) }
             .onFailure { logWarn("Resolve failed [$label] ${methodData.descriptor}", it) }
@@ -85,7 +116,11 @@ class HookContext(
                     if (!isEnabledProvider()) {
                         return@intercept chain.proceed()
                     }
-                    recordHit(hitKey, "${method.declaringClass.simpleName}#${method.name} [$label] -> $constant")
+                    notifyBlocked(
+                        hitKey,
+                        "${method.declaringClass.simpleName}#${method.name} [$label] -> $constant",
+                        chain.args,
+                    )
                     constant
                 }
             true

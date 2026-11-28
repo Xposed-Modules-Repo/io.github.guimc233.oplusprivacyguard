@@ -6,33 +6,14 @@ import org.luckypray.dexkit.query.matchers.ClassMatcher
 import org.luckypray.dexkit.query.matchers.MethodMatcher
 
 /**
- * Target: com.heytap.market (App Market background tracking & Miaozhen ad monitor)
+ * Target: com.heytap.market (App Market background tracking, installed-app sync, & Miaozhen monitor)
  */
 object MarketHook {
 
     fun hook(ctx: HookContext) {
         ctx.logInfo("Resolving hooks via DexKit")
 
-        // MZMonitorImpl (Miaozhen third-party ad monitoring)
-        val mzClasses = ctx.findClasses {
-            matcher {
-                usingStrings(
-                    "MZMonitorImpl",
-                    "https://adsfs-sdkconfig.heytapimage.com/common/track/mzsdkconfig.xml",
-                )
-                noneOf(ClassMatcher.create().className("$", StringMatchType.Contains))
-            }
-        }
-        ctx.hookMethodsReturnNull("MZMonitorImpl") {
-            searchInClass(mzClasses)
-            matcher {
-                returnType = "void"
-                noneOf(
-                    MethodMatcher.create().name("<init>"),
-                    MethodMatcher.create().name("<clinit>"),
-                )
-            }
-        }
+        CommonAdHooks.hookMiaozhenMonitor(ctx, requireClassNameTag = true)
 
         // Nearx TrackApi (matched dynamically by class strings + parameter signatures)
         val trackApiClasses = ctx.findClasses {
@@ -69,6 +50,44 @@ object MarketHook {
                 returnType = "void"
                 paramTypes("java.lang.String", "java.lang.String")
                 usingStrings("10002", "1572", "error_code")
+            }
+        }
+
+        // Installed-app / cloned-app list sync & cloud app-list scanning
+        ctx.hookMethodsReturnNull("Market.appListSync") {
+            matcher {
+                returnType = "void"
+                anyOf(
+                    MethodMatcher.create().usingStrings("app_list_sync"),
+                    MethodMatcher.create().usingStrings("installed_app_sync"),
+                )
+            }
+        }
+
+        ctx.hookMethodsReturnNull("Market.cloudScan") {
+            matcher {
+                name = "run"
+                returnType = "void"
+                anyOf(
+                    MethodMatcher.create().usingStrings(" cloud scan request app numbers:"),
+                    MethodMatcher.create().usingStrings(" action scan request app numbers:"),
+                )
+            }
+        }
+
+        ctx.hookMethodsReturnNull("Market.syncClonedAppList") {
+            matcher {
+                returnType = "android.os.Bundle"
+                usingStrings("syncClonedAppList appListJson.length=")
+            }
+        }
+
+        ctx.hookMethodsReturnNull("Market.permissionUsageSync") {
+            matcher {
+                usingStrings(
+                    "AppUsageStatsManager",
+                    "start queryAndAggregatePermissionUsageStats syncTime: ",
+                )
             }
         }
     }

@@ -3,6 +3,7 @@ package io.github.oplusprivacyguard.hooks
 import io.github.oplusprivacyguard.HookContext
 import org.luckypray.dexkit.query.enums.StringMatchType
 import org.luckypray.dexkit.query.matchers.ClassMatcher
+import org.luckypray.dexkit.query.matchers.MethodMatcher
 
 /**
  * Target: com.oplus.statistics.rom (DCS Central Telemetry)
@@ -67,6 +68,55 @@ object StatisticsRomHook {
                 declaredClass {
                     usingStrings("is_first_time_report", "appList")
                 }
+            }
+        }
+
+        val preInstallUploadClasses = ctx.findClasses {
+            matcher {
+                usingStrings("uploadPreInstallAppListInfo: content = ")
+                noneOf(ClassMatcher.create().className("$", StringMatchType.Contains))
+            }
+        }
+        ctx.hookMethodsReturnNull("PreInstallAppListUpload") {
+            searchInClass(preInstallUploadClasses)
+            matcher {
+                returnType = "void"
+                noneOf(
+                    MethodMatcher.create().name("<init>"),
+                    MethodMatcher.create().name("<clinit>"),
+                )
+            }
+        }
+
+        val appListRecorderClasses = ctx.findClasses {
+            matcher {
+                usingStrings("AppListRecorder", "SP_LAST_RECORD_TIME_APPLIST", "addPreInstallList")
+                noneOf(ClassMatcher.create().className("$", StringMatchType.Contains))
+            }
+        }
+        ctx.hookMethodsReturnNull("AppListRecorder") {
+            searchInClass(appListRecorderClasses)
+            matcher {
+                returnType = "void"
+                noneOf(
+                    MethodMatcher.create().name("<init>"),
+                    MethodMatcher.create().name("<clinit>"),
+                )
+            }
+        }
+
+        ctx.hookMethodsReturnNull("BaseDataToDcc") {
+            matcher {
+                name = "invoke"
+                returnType = "void"
+                paramCount = 0
+                anyOf(
+                    MethodMatcher.create().usingStrings("AppListToDcc", "syncAppList"),
+                    MethodMatcher.create().usingStrings("ro.boot.flash.locked", "user_lang"),
+                    MethodMatcher.create().usingStrings("common_body", "actionType", "appPackage"),
+                    MethodMatcher.create().usingStrings("common_body", "install_caller", "app_package"),
+                    MethodMatcher.create().usingStrings("event_time", "android_version", "app_package"),
+                )
             }
         }
 

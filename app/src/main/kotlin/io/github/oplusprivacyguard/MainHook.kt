@@ -9,22 +9,33 @@ import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.oplusprivacyguard.hooks.AdsHook
+import io.github.oplusprivacyguard.hooks.AppDetailHook
+import io.github.oplusprivacyguard.hooks.AssistantScreenHook
 import io.github.oplusprivacyguard.hooks.ColorDirectHook
+import io.github.oplusprivacyguard.hooks.CtAutoRegistHook
 import io.github.oplusprivacyguard.hooks.DeepThinkerHook
 import io.github.oplusprivacyguard.hooks.DmpHook
+import io.github.oplusprivacyguard.hooks.GamesHook
 import io.github.oplusprivacyguard.hooks.MarketHook
+import io.github.oplusprivacyguard.hooks.McsHook
 import io.github.oplusprivacyguard.hooks.MetisClipboardHook
 import io.github.oplusprivacyguard.hooks.OlcHook
 import io.github.oplusprivacyguard.hooks.OpenIdHook
 import io.github.oplusprivacyguard.hooks.PackageInstallerHook
 import io.github.oplusprivacyguard.hooks.PantanalUmsHook
+import io.github.oplusprivacyguard.hooks.PhoneManagerHook
+import io.github.oplusprivacyguard.hooks.PictorialHook
+import io.github.oplusprivacyguard.hooks.QuickSearchBoxHook
+import io.github.oplusprivacyguard.hooks.RegServiceHook
+import io.github.oplusprivacyguard.hooks.SauHook
+import io.github.oplusprivacyguard.hooks.SettingsPrivacyHook
 import io.github.oplusprivacyguard.hooks.StatisticsRomHook
 import io.github.oplusprivacyguard.model.ScopeCatalog
 import org.luckypray.dexkit.DexKitBridge
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Modern libxposed API 102 entry point dispatching DexKit-based hooks per target package.
+ * Modern libxposed API 102 entry point dispatching Settings + DexKit hooks across all 21 scopes.
  */
 class MainHook : XposedModule() {
 
@@ -103,6 +114,7 @@ class MainHook : XposedModule() {
     }
 
     private fun dispatchHooks(pkg: String, ctx: HookContext) {
+        SettingsPrivacyHook.hook(ctx)
         when (pkg) {
             "com.oplus.statistics.rom" -> StatisticsRomHook.hook(ctx)
             "com.oplus.pantanal.ums" -> PantanalUmsHook.hook(ctx)
@@ -114,6 +126,16 @@ class MainHook : XposedModule() {
             "com.android.packageinstaller" -> PackageInstallerHook.hook(ctx)
             "com.oplus.metis" -> MetisClipboardHook.hook(ctx)
             "com.coloros.colordirectservice" -> ColorDirectHook.hook(ctx)
+            "com.coloros.phonemanager" -> PhoneManagerHook.hook(ctx)
+            "com.oplus.sau" -> SauHook.hook(ctx)
+            "com.oplus.appdetail" -> AppDetailHook.hook(ctx)
+            "com.heytap.mcs" -> McsHook.hook(ctx)
+            "com.oppo.ctautoregist" -> CtAutoRegistHook.hook(ctx)
+            "com.coloros.regservice" -> RegServiceHook.hook(ctx)
+            "com.heytap.pictorial" -> PictorialHook.hook(ctx)
+            "com.oplus.games" -> GamesHook.hook(ctx)
+            "com.coloros.assistantscreen" -> AssistantScreenHook.hook(ctx)
+            "com.heytap.quicksearchbox" -> QuickSearchBoxHook.hook(ctx)
             "com.oplus.olc" -> OlcHook.hook(ctx)
         }
     }

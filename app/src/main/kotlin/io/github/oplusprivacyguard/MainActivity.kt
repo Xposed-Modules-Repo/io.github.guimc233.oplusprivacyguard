@@ -40,6 +40,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val service by App.serviceFlow.collectAsState()
+            val hitStats by HitCountStore.statsFlow.collectAsState()
+            val shizukuStatus by ShizukuHelper.statusFlow.collectAsState()
             val resumeTick by resumeTickFlow.collectAsState()
             var themeMode by remember { mutableIntStateOf(themeModeState) }
 
@@ -58,6 +60,8 @@ class MainActivity : ComponentActivity() {
             MiuixTheme(controller = controller) {
                 MainScreen(
                     service = service,
+                    hitStats = hitStats,
+                    shizukuStatus = shizukuStatus,
                     themeMode = themeMode,
                     resumeTick = resumeTick,
                     onThemeModeChange = { themeMode = it },
@@ -69,6 +73,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         updateEdgeToEdge(themeModeState)
+        ShizukuHelper.refreshStatus()
+        HitCountStore.reload(this)
         resumeTickFlow.value++
     }
 

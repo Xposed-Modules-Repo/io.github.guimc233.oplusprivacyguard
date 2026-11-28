@@ -30,6 +30,30 @@ object AdsHook {
             }
         }
 
+        // AdStrategyModel: strip full-app-list strategy payload & refresh calls
+        ctx.hookMethodsWithConstant("AdStrategyModel.payload", ByteArray(0)) {
+            matcher {
+                returnType = "byte[]"
+                paramCount = 0
+                usingStrings("AdStrategyModel", "appListVersion", "getNetRequest dataVer=")
+            }
+        }
+
+        ctx.hookMethodsReturnNull("AdStrategyModel.refresh") {
+            matcher {
+                name = "run"
+                returnType = "void"
+                usingStrings("AdStrategyModel", "resolve ad response fail")
+            }
+        }
+
+        ctx.hookMethodsWithConstant("AdsUrl.mixAd", "") {
+            matcher {
+                returnType = "java.lang.String"
+                usingStrings("https://adx.ads.heytapmobi.com/v1/mixapi/ad_list")
+            }
+        }
+
         // JSCommonEngine: strip device identifiers exposed to ad WebViews
         val jsEngineClasses = ctx.findClasses {
             matcher {

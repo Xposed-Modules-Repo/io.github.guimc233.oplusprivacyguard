@@ -8,12 +8,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Application class binding to libxposed service (API 102) and exposing reactive service state.
+ * Application class binding to libxposed service (API 102), Shizuku state, and persisted hit stats.
  */
 class App : Application(), XposedServiceHelper.OnServiceListener {
 
     override fun onCreate() {
         super.onCreate()
+        HitCountStore.reload(this)
+        ShizukuHelper.init()
         XposedServiceHelper.registerListener(this)
     }
 
