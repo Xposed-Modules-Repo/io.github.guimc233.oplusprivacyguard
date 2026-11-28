@@ -4,10 +4,10 @@
 
 ## 核心贡献者
 
-| 贡献者 | 账号 / 来源 | 职责 |
-|---|---|---|
-| **Guimc** | [@guimc233](https://github.com/guimc233) | 项目作者 · 维护者 |
-| **Antigravity** | [@google-deepmind](https://antigravity.google) | 逆向审计 · 模块与界面开发 |
+| 头像 | 贡献者 | 账号 / 来源 | 职责 |
+|---|---|---|---|
+| <img src="app/src/main/res/drawable-nodpi/avatar_guimc233.jpg" width="44" height="44" alt="Guimc" /> | **Guimc** | [@guimc233](https://github.com/guimc233) | 项目作者 · 维护者 |
+| <img src="app/src/main/res/drawable-nodpi/avatar_antigravity.png" width="44" height="44" alt="Antigravity" /> | **Antigravity** | [@google-deepmind](https://antigravity.google) | 逆向审计 · 模块与界面开发 |
 
 ## 致谢开源项目
 

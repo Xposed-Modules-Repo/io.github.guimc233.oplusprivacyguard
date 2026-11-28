@@ -104,22 +104,17 @@ fun Md3ExpressiveScreen(ui: AppUiState) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
-                    subtitle = {
-                        Text(
-                            text = ui.statusTitle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ),
                     scrollBehavior = scrollBehavior,
                 )
             },
             bottomBar = {
-                ShortNavigationBar {
+                ShortNavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
                     val selectedTab = pagerState.currentPage
                     ShortNavigationBarItem(
                         selected = selectedTab == 0,
@@ -141,7 +136,7 @@ fun Md3ExpressiveScreen(ui: AppUiState) {
                     )
                 }
             },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         ) { paddingValues ->
             HorizontalPager(

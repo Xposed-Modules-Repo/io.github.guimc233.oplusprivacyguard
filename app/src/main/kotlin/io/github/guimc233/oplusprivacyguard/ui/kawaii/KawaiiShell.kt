@@ -99,7 +99,6 @@ fun KawaiiMinimalScreen(ui: AppUiState) {
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 22.dp, vertical = 14.dp),
@@ -111,11 +110,6 @@ fun KawaiiMinimalScreen(ui: AppUiState) {
                     color = KawaiiTokens.StoneText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-                KawaiiPastelChip(
-                    text = "可爱极简",
-                    containerColor = KawaiiTokens.PinkWash,
-                    contentColor = KawaiiTokens.DeepPinkText,
                 )
             }
 

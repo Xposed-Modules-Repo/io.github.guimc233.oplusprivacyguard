@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,6 +33,7 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +52,9 @@ import io.github.guimc233.oplusprivacyguard.R
 import io.github.guimc233.oplusprivacyguard.ui.state.AppUiState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Blocklist
+import top.yukonga.miuix.kmp.icon.extended.Tune
 
 @Composable
 internal fun Md3StatusTab(
@@ -85,7 +90,7 @@ internal fun Md3StatusTab(
     ) {
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -95,17 +100,19 @@ internal fun Md3StatusTab(
             }
 
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Md3ActionRow(
                         title = "作用域",
                         summary = ui.scopesSummaryLine,
                         shape = expressiveSegmentShape(0, 2),
+                        leadingIcon = MiuixIcons.Blocklist,
                         onClick = { ui.openScopesOrRequestMissing(onOpenScopesTab) },
                     )
                     Md3ActionRow(
                         title = "重启作用域",
                         summary = ui.shizukuSummaryLine,
                         shape = expressiveSegmentShape(1, 2),
+                        leadingIcon = MiuixIcons.Tune,
                         onClick = { ui.triggerShizukuAction() },
                     )
                 }
@@ -114,11 +121,11 @@ internal fun Md3StatusTab(
             item {
                 Md3SectionTitle("环境信息")
                 val envRows = ui.environmentRows
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     envRows.forEachIndexed { index, (k, v) ->
                         Surface(
                             shape = expressiveSegmentShape(index, envRows.size),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
@@ -165,13 +172,31 @@ private fun Md3ActivationCard(
         ui.needsScopeFix || ui.isPaused -> MaterialTheme.colorScheme.onTertiaryContainer
         else -> MaterialTheme.colorScheme.onPrimaryContainer
     }
+    val targetBadgeBg = when {
+        ui.service == null -> MaterialTheme.colorScheme.error
+        ui.needsScopeFix || ui.isPaused -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val targetBadgeFg = when {
+        ui.service == null -> MaterialTheme.colorScheme.onError
+        ui.needsScopeFix || ui.isPaused -> MaterialTheme.colorScheme.onTertiary
+        else -> MaterialTheme.colorScheme.onPrimary
+    }
+
     val bgColor by animateColorAsState(targetBg, animationSpec = spring(), label = "md3StatusBg")
     val fgColor by animateColorAsState(targetFg, animationSpec = spring(), label = "md3StatusFg")
+    val badgeBg by animateColorAsState(targetBadgeBg, animationSpec = spring(), label = "md3BadgeBg")
+    val badgeFg by animateColorAsState(targetBadgeFg, animationSpec = spring(), label = "md3BadgeFg")
 
     val iconRes = when {
         ui.service == null -> R.drawable.ic_status_inactive
         ui.needsScopeFix || ui.isPaused -> R.drawable.ic_status_warning
         else -> R.drawable.ic_status_active
+    }
+    val badgeShape = when {
+        ui.service == null -> MaterialShapes.SoftBurst.toShape()
+        ui.needsScopeFix || ui.isPaused -> MaterialShapes.Sunny.toShape()
+        else -> MaterialShapes.Cookie9Sided.toShape()
     }
 
     Surface(
@@ -198,20 +223,20 @@ private fun Md3ActivationCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(fgColor.copy(alpha = 0.14f)),
+                        .size(56.dp)
+                        .clip(badgeShape)
+                        .background(badgeBg),
                 ) {
                     Icon(
                         painter = painterResource(iconRes),
                         contentDescription = null,
-                        tint = fgColor,
-                        modifier = Modifier.size(26.dp),
+                        tint = badgeFg,
+                        modifier = Modifier.size(28.dp),
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -225,7 +250,7 @@ private fun Md3ActivationCard(
                     Text(
                         text = ui.statusSubtitle,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = fgColor.copy(alpha = 0.86f),
+                        color = fgColor.copy(alpha = 0.84f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -233,16 +258,17 @@ private fun Md3ActivationCard(
             }
 
             ui.statusFilterCountLine?.let { filterLine ->
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(fgColor.copy(alpha = 0.12f))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .background(fgColor.copy(alpha = 0.10f))
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
                 ) {
                     Text(
                         text = filterLine,
                         style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
                         color = fgColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

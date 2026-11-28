@@ -24,7 +24,7 @@ data class ScopeSpec(
 )
 
 /**
- * Static registry of all 21 supported target packages.
+ * Static registry of all 22 supported target packages.
  */
 object ScopeCatalog {
     val ALL: List<ScopeSpec> = listOf(
@@ -125,6 +125,12 @@ object ScopeCatalog {
             title = "移动自注册",
             category = ScopeCategory.TELEMETRY,
             summary = "DM 终端、应用与网络信息采集",
+        ),
+        ScopeSpec(
+            packageName = "com.mobiletools.systemhelper",
+            title = "联通自注册",
+            category = ScopeCategory.TELEMETRY,
+            summary = "DM 自注册、应用使用统计与百度定位上报",
         ),
         ScopeSpec(
             packageName = "com.heytap.pictorial",

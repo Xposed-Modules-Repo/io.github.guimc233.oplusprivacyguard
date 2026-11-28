@@ -167,7 +167,7 @@ class AppUiState(
             (newService.frameworkProperties and XposedService.PROP_CAP_REMOTE) != 0L
         supportsRemotePrefs = remoteCap
         remotePrefs = if (remoteCap) {
-            runCatching { newService!!.getRemotePreferences(PrefsKeys.GROUP_CONFIG) }.getOrNull()
+            runCatching { newService.getRemotePreferences(PrefsKeys.GROUP_CONFIG) }.getOrNull()
         } else {
             null
         }

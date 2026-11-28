@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -163,7 +164,7 @@ internal fun Md3RestartScopesDialog(ui: AppUiState) {
             }
         },
         confirmButton = {
-            TextButton(
+            FilledTonalButton(
                 enabled = !isRunningCmd && chosenCount > 0,
                 onClick = {
                     val packages = selectableTargets
@@ -191,7 +192,7 @@ internal fun Md3ResetHitsDialog(ui: AppUiState) {
         title = { Text("清零统计") },
         text = { Text("确定清空所有拦截计数吗？") },
         confirmButton = {
-            TextButton(onClick = { ui.resetHits() }) { Text("清空") }
+            FilledTonalButton(onClick = { ui.resetHits() }) { Text("清空") }
         },
         dismissButton = {
             TextButton(onClick = { ui.showResetHitsDialog = false }) { Text("取消") }

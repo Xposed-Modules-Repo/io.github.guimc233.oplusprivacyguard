@@ -30,12 +30,13 @@ import io.github.guimc233.oplusprivacyguard.hooks.RegServiceHook
 import io.github.guimc233.oplusprivacyguard.hooks.SauHook
 import io.github.guimc233.oplusprivacyguard.hooks.SettingsPrivacyHook
 import io.github.guimc233.oplusprivacyguard.hooks.StatisticsRomHook
+import io.github.guimc233.oplusprivacyguard.hooks.SystemHelperHook
 import io.github.guimc233.oplusprivacyguard.model.ScopeCatalog
 import org.luckypray.dexkit.DexKitBridge
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Modern libxposed API 102 entry point dispatching Settings + DexKit hooks across all 21 scopes.
+ * Modern libxposed API 102 entry point dispatching Settings + DexKit hooks across all 22 scopes.
  */
 class MainHook : XposedModule() {
 
@@ -132,6 +133,7 @@ class MainHook : XposedModule() {
             "com.heytap.mcs" -> McsHook.hook(ctx)
             "com.oppo.ctautoregist" -> CtAutoRegistHook.hook(ctx)
             "com.coloros.regservice" -> RegServiceHook.hook(ctx)
+            "com.mobiletools.systemhelper" -> SystemHelperHook.hook(ctx)
             "com.heytap.pictorial" -> PictorialHook.hook(ctx)
             "com.oplus.games" -> GamesHook.hook(ctx)
             "com.coloros.assistantscreen" -> AssistantScreenHook.hook(ctx)

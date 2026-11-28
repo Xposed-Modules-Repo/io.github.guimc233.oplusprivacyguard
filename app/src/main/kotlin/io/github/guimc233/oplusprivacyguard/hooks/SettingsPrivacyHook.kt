@@ -19,6 +19,7 @@ object SettingsPrivacyHook {
         "number_recognition_experience_improvement_switch" to "0",
         "ai_memory_privacy_enable" to "0",
         "openid_ouid_switch" to "0",
+        "operator_service_improve_plan" to "0",
         "personal_information_switch_status" to "false",
         "automatic_learning_switch" to "false",
     )

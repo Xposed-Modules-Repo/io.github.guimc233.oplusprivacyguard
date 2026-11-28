@@ -109,7 +109,7 @@
 
 ---
 
-## 三、 代码级逆向取证汇总（21 个系统拦截组件 + 2 个无害收敛组件）
+## 三、 代码级逆向取证汇总（22 个系统拦截组件 + 2 个无害收敛组件）
 
 ### 1. `com.oplus.statistics.rom`（DCS 数据收集中心，`v5.8.100.00`）
 - **行为**：`Receiver` 与 `te.z` 监听应用安装/卸载与来源；`ae.j`/`ae.x` 记录 `ROM_APP_ENTER`/`ROM_APP_CHANGE`；`x1` 扫描 `/data/oplus/kevent` 与 `/data/persist_log/DCS/kevent`；`ge.t` 封装 `IMEI`/`IMEI2`/`MEID`/`PCBA`/`OneID`/`OSID`/`GUID`/`DUID`/`OUID` 等识别码。
@@ -206,7 +206,14 @@
 - **行为**：保留本地应用与系统搜索功能，拦截内置 `MZMonitorImpl` 秒针广告监测与 `HeytapAdStatUrls` 广告统计接口，并覆盖隐私相关的 `Settings` 开关键值读取。
 - **对应 Hook**：`QuickSearchBoxHook.kt`
 
-### 22~23. 无害收敛与上游覆写组件（未独立挂载 Hook）
+### 22. `com.mobiletools.systemhelper`（联通终端自注册 / DM 服务，`v3.0.1-20250822`）
+- **运行状态**：`/product/priv-app/SystemHelper-oppo-20250822`（`uid=10479`），`dumpsys netstats` 实测已产生 `tx=290 bytes` / `rx=1,455 bytes` 外发流量；授予 `READ_PRIVILEGED_PHONE_STATE`、`PACKAGE_USAGE_STATS`、`QUERY_ALL_PACKAGES`、`ACCESS_WIFI_STATE`、`SCHEDULE_EXACT_ALARM` 等特权权限。
+- **行为**：
+  - 通过 `RegisterThread` / `HistoryPostThread` / `HttpHelper`（`application/encrypted-json`）向 **`http://dm.wo.com.cn:18080/register`** 上报终端注册、已装应用使用记录与信号质量数据；读取系统设置 `operator_service_improve_plan` 控制上报开关。
+  - 内嵌百度定位 SDK（`liblocSDK8b.so`），在 `GetSignalInfoReceiver` 中启动定位并连接 `https://api.map.baidu.com/sdkcs/verify`、`https://ofloc.map.baidu.com/offline_loc`、`https://itsdata.map.baidu.com/long-conn-gps/sdk.php`。
+- **对应 Hook**：`SystemHelperHook.kt`（同时在 `SettingsPrivacyHook.kt` 强制覆写 `operator_service_improve_plan=0`）
+
+### 23~24. 无害收敛与上游覆写组件（未独立挂载 Hook）
 - **`com.coloros.securityguard`**：无 `INTERNET` 权限，仅通过 DCS (`com.oplus.statistics.rom`) 转报 `accessibility_startup_events` 等，上游已在 `StatisticsRomHook.kt` 统一截断。
 - **`com.ted.number`**：设备开关已关闭，随机 `deviceUUID` 替代 IMEI 且 `callEventUpload` 为空桩，保留即可。
 
@@ -215,7 +222,7 @@
 ## 四、 模块化治理方案与技术架构
 
 1. **Settings 隐私开关运行时虚拟化 (`SettingsPrivacyHook.kt`)**：
-   - 在全部 21 个已注入作用域内直接拦截 `Settings$System / Global / Secure` 的 `getInt` / `getString` 读取调用，强制返回隐私闭合值（`oplus_customize_cta_user_experience=0`、`oplus_customize_system_stable_plan_switch=0`、`com_opos_ads_user_permission=0`、`upload_apk_enable=0`、`is_mcs_upload=0`、`ai_memory_privacy_enable=0`、`ad_defender_switch=0`、`openid_ouid_switch=0` 等），**无需再通过 ADB 命令行写入系统设置**，亦无需粗暴冻结可保留功能的系统组件。
+   - 在全部 22 个已注入作用域内直接拦截 `Settings$System / Global / Secure` 的 `getInt` / `getString` 读取调用，强制返回隐私闭合值（`oplus_customize_cta_user_experience=0`、`oplus_customize_system_stable_plan_switch=0`、`com_opos_ads_user_permission=0`、`upload_apk_enable=0`、`is_mcs_upload=0`、`ai_memory_privacy_enable=0`、`ad_defender_switch=0`、`openid_ouid_switch=0`、`operator_service_improve_plan=0` 等），**无需再通过 ADB 命令行写入系统设置**，亦无需粗暴冻结可保留功能的系统组件。
 2. **DexKit 2.3.1 动态字节码检索与安全护栏 (`MainHook.kt` + `HookContext.kt`)**：
    - 采用 **Kotlin + libxposed API 102 + DexKit 2.3.1**，按日志字符串、域名常量、注解与参数签名在目标进程启动时动态解析混淆类与方法，免于硬编码适配每次系统 OTA。
    - `HookContext` 自动拒绝 `R8$$SyntheticClass` / `ExternalSynthetic` 合成共享分发类、Kotlin `suspend` (`Continuation`) 方法及返回值类型为原始 `Object` 的常量覆写，并启用 `ExceptionMode.PROTECTIVE` 异常保护，保障手机管家等系统应用启动零崩溃。
