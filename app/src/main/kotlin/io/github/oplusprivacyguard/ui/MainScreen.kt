@@ -3,7 +3,9 @@ package io.github.oplusprivacyguard.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,8 +13,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -24,18 +27,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.libxposed.service.HotReloadResult
 import io.github.libxposed.service.XposedService
 import io.github.oplusprivacyguard.BuildConfig
 import io.github.oplusprivacyguard.PrefsKeys
+import io.github.oplusprivacyguard.R
 import io.github.oplusprivacyguard.model.ScopeCatalog
 import io.github.oplusprivacyguard.model.ScopeCategory
 import io.github.oplusprivacyguard.model.ScopeSpec
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -47,7 +59,9 @@ import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
+import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SearchBar
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SnackbarHost
@@ -56,6 +70,7 @@ import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Blocklist
@@ -71,6 +86,7 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import java.util.concurrent.atomic.AtomicInteger
 
 private const val CMD_LOGCAT = "adb logcat | grep OplusPrivacyGuard"
@@ -96,6 +112,7 @@ private val CMD_DISABLE_BLOAT = """
 fun MainScreen(
     service: XposedService?,
     themeMode: Int,
+    resumeTick: Int,
     onThemeModeChange: (Int) -> Unit,
 ) {
     val context = LocalContext.current
@@ -123,17 +140,16 @@ fun MainScreen(
         mutableStateOf(remotePrefs?.getBoolean(PrefsKeys.KEY_VERBOSE_LOG, true) ?: true)
     }
 
-    val scopeSwitchStates = remember { mutableStateMapOf<String, Boolean>() }
-    LaunchedEffect(remotePrefs) {
-        ScopeCatalog.ALL.forEach { spec ->
-            scopeSwitchStates[spec.packageName] =
-                remotePrefs?.getBoolean(PrefsKeys.scopeKey(spec.packageName), spec.defaultEnabled)
-                    ?: spec.defaultEnabled
+    val scopeSwitchStates = remember {
+        mutableStateMapOf<String, Boolean>().apply {
+            ScopeCatalog.ALL.forEach { spec ->
+                put(spec.packageName, spec.defaultEnabled)
+            }
         }
     }
 
     var approvedScopes by remember(service) {
-        mutableStateOf(service?.scope?.toSet().orEmpty())
+        mutableStateOf(service?.let { runCatching { it.scope.toSet() }.getOrNull() }.orEmpty())
     }
     var runningProcessNames by remember(service) {
         mutableStateOf(
@@ -151,14 +167,28 @@ fun MainScreen(
         }
     }
 
-    fun refreshServiceSnapshot() {
-        if (service == null) return
-        approvedScopes = runCatching { service.scope.toSet() }.getOrDefault(approvedScopes)
-        if (service.apiVersion >= XposedService.API_102) {
-            runningProcessNames = runCatching {
-                service.runningTargets.map { it.processName }.toSet()
-            }.getOrDefault(runningProcessNames)
+    fun refreshAllState() {
+        approvedScopes = service?.let { s ->
+            runCatching { s.scope.toSet() }.getOrDefault(approvedScopes)
+        }.orEmpty()
+        runningProcessNames = if (service != null && service.apiVersion >= XposedService.API_102) {
+            runCatching { service.runningTargets.map { it.processName }.toSet() }
+                .getOrDefault(runningProcessNames)
+        } else {
+            emptySet()
         }
+        remotePrefs?.let { prefs ->
+            masterEnabled = prefs.getBoolean(PrefsKeys.KEY_MASTER_ENABLED, true)
+            verboseLog = prefs.getBoolean(PrefsKeys.KEY_VERBOSE_LOG, true)
+            ScopeCatalog.ALL.forEach { spec ->
+                scopeSwitchStates[spec.packageName] =
+                    prefs.getBoolean(PrefsKeys.scopeKey(spec.packageName), spec.defaultEnabled)
+            }
+        }
+    }
+
+    LaunchedEffect(service, remotePrefs, resumeTick) {
+        refreshAllState()
     }
 
     fun requestScopes(packages: List<String>) {
@@ -174,12 +204,12 @@ fun MainScreen(
             packages,
             object : XposedService.OnScopeEventListener {
                 override fun onScopeRequestApproved(approved: List<String>) {
-                    refreshServiceSnapshot()
+                    refreshAllState()
                     showMessage("已授权作用域 (${approved.size}): ${approved.joinToString()}")
                 }
 
                 override fun onScopeRequestFailed(message: String) {
-                    refreshServiceSnapshot()
+                    refreshAllState()
                     showMessage("作用域申请未通过: $message")
                 }
             },
@@ -214,7 +244,7 @@ fun MainScreen(
                     }
                 }
                 if (done.incrementAndGet() == total) {
-                    refreshServiceSnapshot()
+                    refreshAllState()
                     val summary = if (failMessages.isEmpty()) {
                         "热重载完成：成功 $ok/$total 个进程"
                     } else {
@@ -247,30 +277,11 @@ fun MainScreen(
         }
     }
 
-    val subtitles = listOf(
-        "DexKit 动态解析 · API 102",
-        "已覆盖 ${ScopeCatalog.ALL.size} 个 ColorOS / realme 组件",
-        "外观、Root 治理与模块信息",
-    )
-
     Scaffold(
         topBar = {
             TopAppBar(
                 title = "OplusPrivacyGuard",
-                subtitle = subtitles[selectedTab],
                 scrollBehavior = scrollBehavior,
-                actions = {
-                    if (service != null) {
-                        TextButton(
-                            text = "刷新",
-                            onClick = {
-                                refreshServiceSnapshot()
-                                showMessage("已刷新服务状态")
-                            },
-                            modifier = Modifier.padding(end = 12.dp),
-                        )
-                    }
-                },
             )
         },
         bottomBar = {
@@ -307,6 +318,7 @@ fun MainScreen(
                 runningProcessNames = runningProcessNames,
                 masterEnabled = masterEnabled,
                 verboseLog = verboseLog,
+                onRefresh = ::refreshAllState,
                 onMasterEnabledChange = ::updateMasterEnabled,
                 onVerboseLogChange = ::updateVerboseLog,
                 onRequestMissingScopes = {
@@ -314,6 +326,7 @@ fun MainScreen(
                     requestScopes(missing)
                 },
                 onHotReload = ::triggerHotReload,
+                onOpenScopesTab = { selectedTab = 1 },
             )
 
             1 -> ScopesTab(
@@ -402,177 +415,344 @@ fun MainScreen(
 @Composable
 private fun StatusTab(
     paddingValues: PaddingValues,
-    scrollBehavior: top.yukonga.miuix.kmp.basic.ScrollBehavior,
+    scrollBehavior: ScrollBehavior,
     service: XposedService?,
     supportsRemotePrefs: Boolean,
     approvedScopes: Set<String>,
     runningProcessNames: Set<String>,
     masterEnabled: Boolean,
     verboseLog: Boolean,
+    onRefresh: () -> Unit,
     onMasterEnabledChange: (Boolean) -> Unit,
     onVerboseLogChange: (Boolean) -> Unit,
     onRequestMissingScopes: () -> Unit,
     onHotReload: () -> Unit,
+    onOpenScopesTab: () -> Unit,
 ) {
-    LazyColumn(
-        contentPadding = PaddingValues(
-            top = paddingValues.calculateTopPadding() + 8.dp,
-            bottom = paddingValues.calculateBottomPadding() + 16.dp,
-            start = 12.dp,
-            end = 12.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+    val coroutineScope = rememberCoroutineScope()
+    var isRefreshing by remember { mutableStateOf(false) }
+    val pullToRefreshState = rememberPullToRefreshState()
+
+    val approvedModuleCount = ScopeCatalog.ALL.count { it.packageName in approvedScopes }
+    val missingRequiredCount = ScopeCatalog.ALL.count { !it.optional && it.packageName !in approvedScopes }
+    val missingTotalCount = ScopeCatalog.ALL.size - approvedModuleCount
+
+    PullToRefresh(
+        isRefreshing = isRefreshing,
+        onRefresh = {
+            isRefreshing = true
+            coroutineScope.launch {
+                onRefresh()
+                delay(400L)
+                isRefreshing = false
+            }
+        },
+        pullToRefreshState = pullToRefreshState,
+        topAppBarScrollBehavior = scrollBehavior,
+        contentPadding = paddingValues,
+        refreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新...", "刷新完成"),
     ) {
-        item {
-            val isActive = service != null
-            Card(
-                colors = CardDefaults.defaultColors(
-                    color = if (isActive) {
-                        MiuixTheme.colorScheme.primaryContainer
-                    } else {
-                        MiuixTheme.colorScheme.surfaceContainer
-                    },
-                ),
-                insideMargin = PaddingValues(16.dp),
-            ) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Icon(
-                        imageVector = if (isActive) MiuixIcons.Lock else MiuixIcons.Info,
-                        contentDescription = null,
-                        tint = if (isActive) {
-                            MiuixTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MiuixTheme.colorScheme.onSurface
+        LazyColumn(
+            contentPadding = PaddingValues(
+                top = paddingValues.calculateTopPadding() + 8.dp,
+                bottom = paddingValues.calculateBottomPadding() + 16.dp,
+                start = 12.dp,
+                end = 12.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item {
+                ActivationCard(
+                    service = service,
+                    missingRequiredCount = missingRequiredCount,
+                    onRequestMissingScopes = onRequestMissingScopes,
+                )
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    StatCard(
+                        title = "已授权作用域",
+                        value = "$approvedModuleCount / ${ScopeCatalog.ALL.size}",
+                        hint = when {
+                            service == null -> "等待连接"
+                            missingTotalCount > 0 -> "点击补全 $missingTotalCount 项"
+                            else -> "查看全部作用域"
                         },
-                        modifier = Modifier.padding(end = 12.dp, top = 2.dp),
+                        enabled = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (service != null && missingTotalCount > 0) {
+                                onRequestMissingScopes()
+                            } else {
+                                onOpenScopesTab()
+                            }
+                        },
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isActive) "模块已激活 (API ${service.apiVersion})" else "等待 Xposed 框架连接",
-                            style = MiuixTheme.textStyles.title4,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isActive) {
-                                MiuixTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MiuixTheme.colorScheme.onSurface
-                            },
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        val desc = if (isActive) {
-                            val props = buildList {
-                                if ((service.frameworkProperties and XposedService.PROP_CAP_SYSTEM) != 0L) add("System")
-                                if ((service.frameworkProperties and XposedService.PROP_CAP_REMOTE) != 0L) add("RemotePrefs")
-                                if ((service.frameworkProperties and XposedService.PROP_RT_API_PROTECTION) != 0L) add("ApiProtect")
-                            }.ifEmpty { listOf("Standard") }
-                            "${service.frameworkName} ${service.frameworkVersion} (${service.frameworkVersionCode})\n" +
-                                "特性: ${props.joinToString(" · ")} | 已授权 ${approvedScopes.size}/${ScopeCatalog.ALL.size} | 活跃进程 ${runningProcessNames.size}"
+                    StatCard(
+                        title = "活跃目标进程",
+                        value = "${runningProcessNames.size}",
+                        hint = when {
+                            service != null && service.apiVersion >= XposedService.API_102 && runningProcessNames.isNotEmpty() ->
+                                "点击热重载模块"
+                            service != null -> "随目标进程启动"
+                            else -> "未连接"
+                        },
+                        enabled = service != null,
+                        modifier = Modifier.weight(1f),
+                        onClick = onHotReload,
+                    )
+                }
+            }
+
+            item {
+                SmallTitle(text = "实时策略控制")
+                Card {
+                    SwitchPreference(
+                        title = "全局启用隐私拦截",
+                        summary = if (supportsRemotePrefs) {
+                            "通过 Xposed RemotePreferences 实时生效，无需重启目标进程"
                         } else {
-                            "请在 LSPosed 管理器中启用 OplusPrivacyGuard，勾选目标系统组件并重启对应进程或整机。"
-                        }
-                        Text(
-                            text = desc,
-                            style = MiuixTheme.textStyles.body2,
-                            color = if (isActive) {
-                                MiuixTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                            } else {
-                                MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            },
-                        )
-                    }
-                }
-                if (isActive) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        val missingCount = ScopeCatalog.ALL.count { it.packageName !in approvedScopes }
-                        TextButton(
-                            text = if (missingCount > 0) "补全作用域 ($missingCount)" else "作用域已齐全",
-                            enabled = missingCount > 0,
-                            onClick = onRequestMissingScopes,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            text = "热重载 (${runningProcessNames.size})",
-                            enabled = service.apiVersion >= XposedService.API_102 && runningProcessNames.isNotEmpty(),
-                            onClick = onHotReload,
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                            "需要框架支持 PROP_CAP_REMOTE（未绑定时按默认开启拦截）"
+                        },
+                        checked = masterEnabled,
+                        onCheckedChange = onMasterEnabledChange,
+                        startAction = {
+                            Icon(
+                                imageVector = MiuixIcons.Tune,
+                                contentDescription = null,
+                                tint = MiuixTheme.colorScheme.onBackground,
+                                modifier = Modifier.padding(end = 14.dp),
+                            )
+                        },
+                    )
+                    HorizontalDivider()
+                    SwitchPreference(
+                        title = "输出拦截命中日志",
+                        summary = "记录前 3 次及每 50 次拦截详情到 logcat (tag: OplusPrivacyGuard)",
+                        checked = verboseLog,
+                        onCheckedChange = onVerboseLogChange,
+                        startAction = {
+                            Icon(
+                                imageVector = MiuixIcons.Info,
+                                contentDescription = null,
+                                tint = MiuixTheme.colorScheme.onBackground,
+                                modifier = Modifier.padding(end = 14.dp),
+                            )
+                        },
+                    )
                 }
             }
-        }
 
-        item {
-            SmallTitle(text = "实时策略控制")
-            Card {
-                SwitchPreference(
-                    title = "全局启用隐私拦截",
-                    summary = if (supportsRemotePrefs) {
-                        "通过 Xposed RemotePreferences 实时生效，无需重启目标进程"
-                    } else {
-                        "需要框架支持 PROP_CAP_REMOTE（未绑定时按默认开启拦截）"
-                    },
-                    checked = masterEnabled,
-                    onCheckedChange = onMasterEnabledChange,
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Tune,
-                            contentDescription = null,
-                            tint = MiuixTheme.colorScheme.onBackground,
-                            modifier = Modifier.padding(end = 14.dp),
-                        )
-                    },
-                )
-                HorizontalDivider()
-                SwitchPreference(
-                    title = "输出拦截命中日志",
-                    summary = "记录前 3 次及每 50 次拦截详情到 logcat (tag: OplusPrivacyGuard)",
-                    checked = verboseLog,
-                    onCheckedChange = onVerboseLogChange,
-                    startAction = {
-                        Icon(
-                            imageVector = MiuixIcons.Info,
-                            contentDescription = null,
-                            tint = MiuixTheme.colorScheme.onBackground,
-                            modifier = Modifier.padding(end = 14.dp),
-                        )
-                    },
-                )
-            }
-        }
-
-        item {
-            SmallTitle(text = "模块能力摘要")
-            Card {
-                BasicComponent(
-                    title = "DexKit 2.3.1 动态字节码定位",
-                    summary = "摆脱硬编码混淆类名（ne.o / fe.t / a1.a 等），系统 OTA 升级后仍依据日志与协议特征自动匹配目标方法。",
-                )
-                HorizontalDivider()
-                BasicComponent(
-                    title = "libxposed API 102 现代化入口",
-                    summary = "使用 META-INF/xposed/* 声明式配置、PROTECTIVE 异常隔离及热重载生命周期管理。",
-                )
-                HorizontalDivider()
-                BasicComponent(
-                    title = "AI 剪贴板与加密通道阻断",
-                    summary = "同步拦截 com.oplus.metis Epona 剪贴板后台监听与双重 Base64+AES128 剪贴板文本上传，以及小布识屏 screen-report。",
-                )
+            item {
+                SmallTitle(text = "设备与环境信息")
+                EnvironmentInfoCard(service = service)
             }
         }
     }
 }
 
 @Composable
+private fun ActivationCard(
+    service: XposedService?,
+    missingRequiredCount: Int,
+    onRequestMissingScopes: () -> Unit,
+) {
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val needsScopeFix = service != null && missingRequiredCount > 0
+
+    val containerColor = when {
+        service == null -> if (isDark) Color(0xFF341414) else Color(0xFFFFE5E3)
+        needsScopeFix -> if (isDark) Color(0xFF36290E) else Color(0xFFFFF3D6)
+        else -> if (isDark) Color(0xFF17351F) else Color(0xFFDFFAE4)
+    }
+    val textColor = MiuixTheme.colorScheme.onSurface
+    val iconColor = when {
+        service == null -> Color(0xFFFF5A52).copy(alpha = 0.78f)
+        needsScopeFix -> Color(0xFFF59E0B).copy(alpha = 0.80f)
+        else -> Color(0xFF36D167).copy(alpha = 0.78f)
+    }
+    val iconRes = when {
+        service == null -> R.drawable.ic_status_inactive
+        needsScopeFix -> R.drawable.ic_status_warning
+        else -> R.drawable.ic_status_active
+    }
+    val title = when {
+        service == null -> "未激活"
+        needsScopeFix -> "作用域未齐全"
+        else -> "已激活"
+    }
+    val line1 = when {
+        service == null -> "Xposed 服务未连接"
+        needsScopeFix -> "${service.frameworkName} ${service.frameworkVersion} (API ${service.apiVersion})"
+        else -> "${service.frameworkName} ${service.frameworkVersion} (${service.frameworkVersionCode})"
+    }
+    val line2 = when {
+        service == null -> "请在管理器中启用模块并勾选作用域"
+        needsScopeFix -> "缺少 $missingRequiredCount 个必选作用域 · 点击一键补全"
+        else -> "API ${service.apiVersion} · 隐私拦截运行中"
+    }
+
+    val cardContent: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(112.dp)
+                .clipToBounds(),
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = iconColor,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 28.dp, y = 24.dp)
+                    .size(116.dp),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = textColor,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = line1,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = textColor.copy(alpha = 0.88f),
+                )
+                Text(
+                    text = line2,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = textColor.copy(alpha = 0.72f),
+                )
+            }
+        }
+    }
+
+    if (needsScopeFix) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            insideMargin = PaddingValues(0.dp),
+            colors = CardDefaults.defaultColors(
+                color = containerColor,
+                contentColor = textColor,
+            ),
+            pressFeedbackType = PressFeedbackType.Sink,
+            showIndication = true,
+            onClick = onRequestMissingScopes,
+        ) {
+            cardContent()
+        }
+    } else {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            insideMargin = PaddingValues(0.dp),
+            colors = CardDefaults.defaultColors(
+                color = containerColor,
+                contentColor = textColor,
+            ),
+        ) {
+            cardContent()
+        }
+    }
+}
+
+@Composable
+private fun StatCard(
+    title: String,
+    value: String,
+    hint: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = modifier,
+        insideMargin = PaddingValues(16.dp),
+        pressFeedbackType = if (enabled) PressFeedbackType.Tilt else PressFeedbackType.None,
+        showIndication = enabled,
+        enabled = enabled,
+        onClick = onClick,
+    ) {
+        Text(
+            text = title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = value,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = hint,
+            fontSize = 12.sp,
+            color = MiuixTheme.colorScheme.primary.takeIf { enabled }
+                ?: MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+    }
+}
+
+@Composable
+private fun EnvironmentInfoCard(service: XposedService?) {
+    val frameworkDesc = if (service != null) {
+        "${service.frameworkName} ${service.frameworkVersion} (${service.frameworkVersionCode}) · API ${service.apiVersion}"
+    } else {
+        "未连接"
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(16.dp),
+    ) {
+        InfoRow("模块版本", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        InfoRow("Xposed 框架", frameworkDesc)
+        InfoRow("系统版本", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        InfoRow("系统版本号", Build.VERSION.INCREMENTAL.ifBlank { "-" })
+        InfoRow("设备型号", Build.MODEL.ifBlank { "-" }, bottomPadding = 0.dp)
+    }
+}
+
+@Composable
+private fun InfoRow(
+    title: String,
+    content: String,
+    bottomPadding: Dp = 16.dp,
+) {
+    Text(
+        text = title,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.Medium,
+        color = MiuixTheme.colorScheme.onSurface,
+    )
+    Text(
+        text = content,
+        fontSize = 13.sp,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier = Modifier.padding(top = 2.dp, bottom = bottomPadding),
+    )
+}
+
+@Composable
 private fun ScopesTab(
     paddingValues: PaddingValues,
-    scrollBehavior: top.yukonga.miuix.kmp.basic.ScrollBehavior,
+    scrollBehavior: ScrollBehavior,
     approvedScopes: Set<String>,
     runningProcessNames: Set<String>,
     scopeSwitchStates: Map<String, Boolean>,
@@ -584,7 +764,7 @@ private fun ScopesTab(
     var searchExpanded by remember { mutableStateOf(false) }
 
     val tabTitles = remember {
-        listOf("全部") + ScopeCategory.entries.map { it.label }
+        listOf("全部", "埋点", "广告", "AI", "诊断")
     }
 
     val filteredScopes = remember(categoryIndex, searchQuery) {
@@ -690,7 +870,7 @@ private fun ScopesTab(
 @Composable
 private fun SettingsTab(
     paddingValues: PaddingValues,
-    scrollBehavior: top.yukonga.miuix.kmp.basic.ScrollBehavior,
+    scrollBehavior: ScrollBehavior,
     themeMode: Int,
     onThemeModeChange: (Int) -> Unit,
     onCopyText: (String, String) -> Unit,

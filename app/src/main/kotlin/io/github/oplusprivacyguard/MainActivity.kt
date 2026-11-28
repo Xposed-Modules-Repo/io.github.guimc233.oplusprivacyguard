@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowInsetsControllerCompat
 import io.github.oplusprivacyguard.ui.MainScreen
+import kotlinx.coroutines.flow.MutableStateFlow
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -25,6 +26,7 @@ import top.yukonga.miuix.kmp.theme.ThemeController
  */
 class MainActivity : ComponentActivity() {
 
+    private val resumeTickFlow = MutableStateFlow(0)
     private var themeModeState = THEME_SYSTEM
     private var lastEdgeToEdgeKey = Int.MIN_VALUE
 
@@ -38,6 +40,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val service by App.serviceFlow.collectAsState()
+            val resumeTick by resumeTickFlow.collectAsState()
             var themeMode by remember { mutableIntStateOf(themeModeState) }
 
             val controller = remember(themeMode) {
@@ -56,6 +59,7 @@ class MainActivity : ComponentActivity() {
                 MainScreen(
                     service = service,
                     themeMode = themeMode,
+                    resumeTick = resumeTick,
                     onThemeModeChange = { themeMode = it },
                 )
             }
@@ -65,6 +69,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         updateEdgeToEdge(themeModeState)
+        resumeTickFlow.value++
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

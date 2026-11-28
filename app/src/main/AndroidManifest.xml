@@ -6,7 +6,7 @@
         android:allowBackup="false"
         android:description="@string/xposed_description"
         android:label="@string/app_name"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:theme="@style/Theme.OplusPrivacyGuard">
 
         <activity
             android:name=".MainActivity"
