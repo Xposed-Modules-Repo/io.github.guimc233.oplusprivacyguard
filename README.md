@@ -14,6 +14,10 @@ ColorOS / realme UI 系统隐私、广告与应用列表上报拦截 Xposed 模�
 2. 各系统组件的具体逆向分析与拦截范围见 [AUDIT_FINDINGS.md](AUDIT_FINDINGS.md)。
 3. 命中日志默认关闭；在「设置 → 调试日志」开启后可用 `adb logcat | grep OplusPrivacyGuard` 查看。
 
+## 贡献与提交 PR
+
+欢迎贡献代码！本项目通过 `git bundle` 打包并通过邮件提交 PR，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
 ## 贡献者
 
 见 [CONTRIBUTORS.md](CONTRIBUTORS.md)。
