@@ -17,3 +17,7 @@ ColorOS / realme UI 系统隐私、广告与应用列表上报拦截 Xposed 模�
 ## 贡献者
 
 见 [CONTRIBUTORS.md](CONTRIBUTORS.md)。
+
+## 开源协议
+
+本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源（`Copyright (C) 2026 Guimc`）。
