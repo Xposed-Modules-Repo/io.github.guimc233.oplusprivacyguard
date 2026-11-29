@@ -109,7 +109,7 @@
 
 ---
 
-## 三、 代码级逆向取证汇总（22 个系统拦截组件 + 2 个无害收敛组件）
+## 三、 代码级逆向取证汇总（23 个作用域 + 2 个无害收敛组件）
 
 ### 1. `com.oplus.statistics.rom`（DCS 数据收集中心，`v5.8.100.00`）
 - **行为**：`Receiver` 与 `te.z` 监听应用安装/卸载与来源；`ae.j`/`ae.x` 记录 `ROM_APP_ENTER`/`ROM_APP_CHANGE`；`x1` 扫描 `/data/oplus/kevent` 与 `/data/persist_log/DCS/kevent`；`ge.t` 封装 `IMEI`/`IMEI2`/`MEID`/`PCBA`/`OneID`/`OSID`/`GUID`/`DUID`/`OUID` 等识别码。
@@ -213,7 +213,23 @@
   - 内嵌百度定位 SDK（`liblocSDK8b.so`），在 `GetSignalInfoReceiver` 中启动定位并连接 `https://api.map.baidu.com/sdkcs/verify`、`https://ofloc.map.baidu.com/offline_loc`、`https://itsdata.map.baidu.com/long-conn-gps/sdk.php`。
 - **对应 Hook**：`SystemHelperHook.kt`（同时在 `SettingsPrivacyHook.kt` 强制覆写 `operator_service_improve_plan=0`）
 
-### 23~24. 无害收敛与上游覆写组件（未独立挂载 Hook）
+### 23. `android`（系统框架 / `system_server` 与 bootclasspath，可选常驻作用域）
+- **来源与作用边界**：通过静态逆向设备 `/system/framework`（`oplus-framework.jar`、`oplus-services.jar`、`subsystem-framework.jar`）识别出运行于 `system_server` 及 bootclasspath 的四类底层隐私与遥测链路。因属于核心系统服务进程，本项默认设为**可选作用域**（在 LSPosed 勾选并**重启设备**后生效；Shizuku 强停列表与底层实现均显式排除 `android`）。
+- **对应 Hook**（位于 `hooks/systemserver/`，按职责拆分为独立小类，全程采用纯反射精确匹配，不在 `system_server` 加载 DexKit 也不挂载 `SettingsPrivacyHook`）：
+  - **A. 框架三路遥测总线 (`SystemTelemetryHook.kt`)**：
+    - `com.oplus.util.OplusStatisticsImpl`（`oplus-framework.jar`，覆盖 `oplus-services.jar` 129 处及 `oplus-framework.jar` 12 处调用方）：拦截 `onCommon`、`onCommonSync` 与 `flush`，截断发往 DRS（`content://com.oplus.framework.network.drs.track/track_event`）、DCS（`content://com.oplus.statistics.provider/track_event`）与 Atom（`content://com.oplus.atom.db_sys/atom_delegate`）的三路框架埋点；源码显示该实现未检查 `oplus_customize_cta_user_experience`。
+    - `com.android.server.pm.CommonDcsUploader` 及 HAL Stub `CommonDcsAidlHalService`：拦截 `sendToCommonDcsUpload`、`sendDcsCustomizeImpl`、`handleGetUptimeAlarm`（每日 22:55 `Android_get_system_uptime` 上传）、`handleAddEventMsg` 及 `notifyMsgToCommonDcs`（返回 `0`），同时阻断 `accssing_hidden_api` Hidden API 调用上报。
+  - **B. Root 留痕与 `/proc` 进程扫描 (`SystemSecurityScanHook.kt`)**：
+    - `com.android.server.am.UserControllerExtImpl#recordRootState`：阻止开机期校验 `ro.boot.veritymode` 并写入 `"android_root_yes"` / `"android_root_no"` 关键数据记录。
+    - `com.android.server.oplus.SecurityEcosystem`：拦截供 `securityguard` 调用的 `checkPackagesMaps`（`/proc/<pid>/maps` 扫描，返回各包均为 `"null"` 的 JSON 结果）与 `getPartRunningElfPaths`（`/proc/<pid>/exe` 扫描，返回空列表）。
+  - **C. 静默禁用无障碍与反诈监测 (`SystemAntiFraudHook.kt`)**：
+    - `com.android.server.oplus.OplusRiskAccessibilityController`：拦截 `init` 与 `disableRiskAccessibilityForUser`，防止后台自动关闭侧载或风险应用的无障碍服务并上报 `20092` 事件。
+    - `com.android.server.am.FraudBehaviorDetectManager`：拦截 `register`、`readySendAccessibilityChangedEvent`、`sendAccessibilityChangedEvent` 与 `sendVirtualScreenChangedEvent`，阻止监听无障碍列表与 MediaProjection 投屏并向 `SecurityEventProvider` 上报。
+    - `com.android.server.safedetect.payment.OplusBigPaymentNotificationManager`（`handleBigPaymentNotification`）与 `com.android.server.safedetect.voip.OplusNotificationVoipSyncHelper`（`syncIfVoipNotification`）：阻止扫描通知支付关键词及向手机管家同步 VoIP 通话状态。
+  - **D. 系统内置设备标识服务 (`SystemStdIdHook.kt`)**：
+    - `com.android.server.notification.StdIDManager#getStdid`：直接返回标准空字符串 `""`，截断 `system_server` 对 `GUID` / `APID` / `OUID` / `AUID` / `DUID` 的系统级分发。
+
+### 24~25. 无害收敛与上游覆写组件（未独立挂载 Hook）
 - **`com.coloros.securityguard`**：无 `INTERNET` 权限，仅通过 DCS (`com.oplus.statistics.rom`) 转报 `accessibility_startup_events` 等，上游已在 `StatisticsRomHook.kt` 统一截断。
 - **`com.ted.number`**：设备开关已关闭，随机 `deviceUUID` 替代 IMEI 且 `callEventUpload` 为空桩，保留即可。
 
@@ -222,10 +238,12 @@
 ## 四、 模块化治理方案与技术架构
 
 1. **Settings 隐私开关运行时虚拟化 (`SettingsPrivacyHook.kt`)**：
-   - 在全部 22 个已注入作用域内直接拦截 `Settings$System / Global / Secure` 的 `getInt` / `getString` 读取调用，强制返回隐私闭合值（`oplus_customize_cta_user_experience=0`、`oplus_customize_system_stable_plan_switch=0`、`com_opos_ads_user_permission=0`、`upload_apk_enable=0`、`is_mcs_upload=0`、`ai_memory_privacy_enable=0`、`ad_defender_switch=0`、`openid_ouid_switch=0`、`operator_service_improve_plan=0` 等），**无需再通过 ADB 命令行写入系统设置**，亦无需粗暴冻结可保留功能的系统组件。
-2. **DexKit 2.3.1 动态字节码检索与安全护栏 (`MainHook.kt` + `HookContext.kt`)**：
-   - 采用 **Kotlin + libxposed API 102 + DexKit 2.3.1**，按日志字符串、域名常量、注解与参数签名在目标进程启动时动态解析混淆类与方法，免于硬编码适配每次系统 OTA。
-   - `HookContext` 自动拒绝 `R8$$SyntheticClass` / `ExternalSynthetic` 合成共享分发类、Kotlin `suspend` (`Continuation`) 方法及返回值类型为原始 `Object` 的常量覆写，并启用 `ExceptionMode.PROTECTIVE` 异常保护，保障手机管家等系统应用启动零崩溃。
+   - 在全部 22 个系统应用作用域内直接拦截 `Settings$System / Global / Secure` 的读取调用，强制返回隐私闭合值（`oplus_customize_cta_user_experience=0`、`oplus_customize_system_stable_plan_switch=0`、`com_opos_ads_user_permission=0`、`upload_apk_enable=0`、`is_mcs_upload=0`、`ai_memory_privacy_enable=0`、`openid_ouid_switch=0`、`openid_toggle=0`、`stdid_toggle=0`、`anti_fraud_seq_switch=0`、`voip_call_assistant_switch=0`、`operator_service_improve_plan=0` 等），无需通过 ADB 写入真实系统数据库，且故意不对 `android`（`system_server`）挂载以避免干扰系统 SettingsProvider 自身持久化读写。
+2. **DexKit 2.3.1 动态检索、7 维指纹缓存与安全护栏 (`MainHook.kt` + `HookDispatcher.kt` + `HookContext.kt` + `DexKitCache.kt`)**：
+   - 全部系统应用 Hook 通过 `DexKitFingerprint` 将方法描述符缓存至目标应用自有 `cache` 目录（优先 `deviceProtectedDataDir/cache`，回退 `dataDir/cache`），绑定 **7 维失效指纹**：缓存 Schema 版本、模块 `versionCode:versionName`、ROM `FINGERPRINT|INCREMENTAL`、模块 APK 以及目标 Base/Split APK 的路径/大小/修改时间/`classes*.dex` 条目 CRC 与体积。
+   - **缓存命中零原生库开销**：命中缓存时直接纯 JVM 反射解析并挂钩，完全跳过 `libdexkit.so` 加载与 DEX 扫描；任一标签缺失或反射失败立即清除旧缓存并回退至 DexKit 重扫刷新，跨阶段共享已挂钩签名集合杜绝重复 Hook。
+   - `android`（`system_server`）可选作用域拆分为 `hooks/systemserver/` 多职责小类，全程使用纯反射与 `ExceptionMode.PROTECTIVE`，零 DexKit 开销；`HitCounterClient` 在 `sys.boot_completed=1` 前仅本地累计计数、启动完成后再批量落盘。
+   - `HookContext` 自动拒绝 `R8$$SyntheticClass` / `ExternalSynthetic` 合成共享分发类、Kotlin `suspend` (`Continuation`) 方法及返回值类型为原始 `Object` 的常量覆写，保障系统应用与 `system_server` 稳定运行。
 3. **libxposed API 102 现代交互 + Shizuku 协同 (`MainScreen.kt` / `HitCountProvider.kt` / `ShizukuHelper.kt`)**：
    - 支持 `META-INF/xposed/*` 声明式配置、一键申请缺失作用域 (`requestScope`)、LSPosed 模块更新自动热重载 (`autoHotReload=true`) 与 `RemotePreferences` 实时开关下发。
    - 接入 `HitCountProvider` / `HitCounterClient` 非阻塞批量 IPC 计数器，在模块首页实时展示**今日拦截请求**（按本地日期自动跨天翻篇）与各作用域命中明细；接入 `Shizuku SDK` 一键强行停止并重载选定目标作用域。

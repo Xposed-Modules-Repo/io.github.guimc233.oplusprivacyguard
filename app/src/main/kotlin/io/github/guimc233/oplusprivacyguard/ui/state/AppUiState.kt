@@ -327,8 +327,14 @@ class AppUiState(
         showMessage("已清零")
     }
 
-    fun isProcessRunning(packageName: String): Boolean = runningProcessNames.any { proc ->
-        proc == packageName || proc.startsWith("$packageName:")
+    fun isProcessRunning(packageName: String): Boolean = if (packageName == ScopeCatalog.ANDROID_PACKAGE) {
+        runningProcessNames.any { proc ->
+            proc == ScopeCatalog.ANDROID_PACKAGE || proc == "system" || proc == "system_server"
+        }
+    } else {
+        runningProcessNames.any { proc ->
+            proc == packageName || proc.startsWith("$packageName:")
+        }
     }
 
     fun openExternalUrl(url: String?) {

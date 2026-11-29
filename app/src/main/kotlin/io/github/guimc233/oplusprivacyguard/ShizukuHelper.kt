@@ -1,6 +1,7 @@
 package io.github.guimc233.oplusprivacyguard
 
 import android.content.pm.PackageManager
+import io.github.guimc233.oplusprivacyguard.model.ScopeCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -88,9 +89,13 @@ object ShizukuHelper {
     suspend fun forceStopPackages(packages: List<String>): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val validPackages = packages.map { it.trim() }
-                .filter { it.isNotEmpty() && packageNameRegex.matches(it) }
+                .filter {
+                    it.isNotEmpty() &&
+                        it != ScopeCatalog.ANDROID_PACKAGE &&
+                        packageNameRegex.matches(it)
+                }
                 .distinct()
-            require(validPackages.isNotEmpty()) { "未选择有效的目标包名" }
+            require(validPackages.isNotEmpty()) { "未选择有效的可重启应用（系统框架需重启设备）" }
 
             if (!Shizuku.pingBinder()) {
                 _statusFlow.value = ShizukuStatus.NOT_RUNNING

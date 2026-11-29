@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import io.github.guimc233.oplusprivacyguard.model.ScopeCatalog
 import java.lang.reflect.Method
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -30,6 +31,34 @@ object HitCounterClient {
         }.getOrNull()
     }
 
+    private val currentActivityThreadMethod: Method? by lazy {
+        runCatching {
+            Class.forName("android.app.ActivityThread").getDeclaredMethod("currentActivityThread").apply {
+                isAccessible = true
+            }
+        }.getOrNull()
+    }
+
+    private val getSystemContextMethod: Method? by lazy {
+        runCatching {
+            Class.forName("android.app.ActivityThread").getDeclaredMethod("getSystemContext").apply {
+                isAccessible = true
+            }
+        }.getOrNull()
+    }
+
+    private val sysPropGetMethod: Method? by lazy {
+        runCatching {
+            Class.forName("android.os.SystemProperties").getDeclaredMethod(
+                "get",
+                String::class.java,
+                String::class.java,
+            ).apply {
+                isAccessible = true
+            }
+        }.getOrNull()
+    }
+
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "OPG-HitReporter").apply { isDaemon = true }
     }
@@ -38,8 +67,14 @@ object HitCounterClient {
     private val lastFlushMs = AtomicLong(0L)
     private val flushing = AtomicBoolean(false)
 
+    @Volatile
+    private var bootCompleted = false
+
     fun onBlocked(packageName: String, methodArgs: List<Any?>) {
         val queued = pending.incrementAndGet()
+        if (packageName == ScopeCatalog.ANDROID_PACKAGE && !isBootCompleted()) {
+            return
+        }
         val ctx = resolveContext(methodArgs) ?: return
 
         val now = System.currentTimeMillis()
@@ -67,9 +102,8 @@ object HitCounterClient {
                             extras,
                         )
                     }.isSuccess
-                    if (ok) {
-                        lastFlushMs.set(System.currentTimeMillis())
-                    } else {
+                    lastFlushMs.set(System.currentTimeMillis())
+                    if (!ok) {
                         pending.addAndGet(delta)
                     }
                 }
@@ -77,6 +111,19 @@ object HitCounterClient {
                 flushing.set(false)
             }
         }
+    }
+
+    private fun isBootCompleted(): Boolean {
+        if (bootCompleted) {
+            return true
+        }
+        val done = runCatching {
+            sysPropGetMethod?.invoke(null, "sys.boot_completed", "") == "1"
+        }.getOrDefault(false)
+        if (done) {
+            bootCompleted = true
+        }
+        return done
     }
 
     private fun resolveContext(args: List<Any?>): Context? {
@@ -91,6 +138,9 @@ object HitCounterClient {
                 return arg.applicationContext ?: arg
             }
         }
-        return null
+        return runCatching {
+            val activityThread = currentActivityThreadMethod?.invoke(null) ?: return@runCatching null
+            getSystemContextMethod?.invoke(activityThread) as? Context
+        }.getOrNull()
     }
 }

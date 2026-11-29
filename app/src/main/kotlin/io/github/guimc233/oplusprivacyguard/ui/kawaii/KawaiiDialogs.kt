@@ -42,7 +42,9 @@ internal fun KawaiiRestartScopesDialog(ui: AppUiState) {
     if (!ui.showRestartDialog) return
 
     val coroutineScope = rememberCoroutineScope()
-    val selectableTargets = remember { ScopeCatalog.ALL }
+    val selectableTargets = remember {
+        ScopeCatalog.ALL.filterNot { it.packageName == ScopeCatalog.ANDROID_PACKAGE }
+    }
     val selected = remember { mutableStateMapOf<String, Boolean>() }
     var isRunningCmd by remember(ui.showRestartDialog) { mutableStateOf(false) }
 

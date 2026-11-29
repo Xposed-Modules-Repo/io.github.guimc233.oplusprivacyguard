@@ -24,9 +24,11 @@ data class ScopeSpec(
 )
 
 /**
- * Static registry of all 22 supported target packages.
+ * Static registry of all 23 supported target packages.
  */
 object ScopeCatalog {
+    const val ANDROID_PACKAGE = "android"
+
     val ALL: List<ScopeSpec> = listOf(
         ScopeSpec(
             packageName = "com.oplus.statistics.rom",
@@ -161,6 +163,14 @@ object ScopeCatalog {
             title = "底层日志核心",
             category = ScopeCategory.SYSTEM_TOOL,
             summary = "远程日志抓取指令与重试上传",
+            optional = true,
+            persistent = true,
+        ),
+        ScopeSpec(
+            packageName = ANDROID_PACKAGE,
+            title = "系统框架",
+            category = ScopeCategory.SYSTEM_TOOL,
+            summary = "框架三路遥测、Root 留痕、进程扫描与系统标识（需重启生效）",
             optional = true,
             persistent = true,
         ),

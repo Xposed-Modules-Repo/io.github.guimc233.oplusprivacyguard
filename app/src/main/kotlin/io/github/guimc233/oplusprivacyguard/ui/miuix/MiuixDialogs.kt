@@ -42,7 +42,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun MiuixRestartScopesDialog(ui: AppUiState) {
     val coroutineScope = rememberCoroutineScope()
-    val selectableTargets = remember { ScopeCatalog.ALL }
+    val selectableTargets = remember {
+        ScopeCatalog.ALL.filterNot { it.packageName == ScopeCatalog.ANDROID_PACKAGE }
+    }
     val selected = remember { mutableStateMapOf<String, Boolean>() }
     var isRunningCmd by remember(ui.showRestartDialog) { mutableStateOf(false) }
 
