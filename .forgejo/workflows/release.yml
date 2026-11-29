@@ -1,7 +1,7 @@
 # Release 构建：推送 main、打 v* tag 或手动触发，产出 release APK。
 #
-# runner：java21 = 自建镜像 forgejo-jdk:21（Temurin 21 + node/git/curl/unzip/jq/make），
-# 镜像内已预装 JDK 21，仅需现场下载 Android cmdline-tools / android-37.2 / build-tools;37.0.0。
+# runner：android-jdk21 = 自建镜像 forgejo-android:jdk21（Temurin 21 + Android SDK + node/git），
+# 镜像内已预装 android-34~37.2 / build-tools 34.0.0~37.0.0 / platform-tools 与全部 license。
 # 签名：若配置了 Secrets（APKKEY_BASE64、APKKEY_PASSWORD、APKKEY_ALIAS），则使用固定签名；
 # 否则自动生成临时签名以保证首次 CI 可顺利产出可安装 APK。
 name: release
@@ -16,10 +16,9 @@ on:
 
 jobs:
   release:
-    runs-on: java21
+    runs-on: android-jdk21
     timeout-minutes: 45
     env:
-      ANDROID_HOME: ${{ github.workspace }}/.android-sdk
       GRADLE_USER_HOME: ${{ github.workspace }}/.gradle-ci
     steps:
       - name: Checkout
@@ -31,22 +30,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '9.7.1'
-
-      - name: 安装 Android SDK
-        shell: bash
-        run: |
-          set -eu
-          mkdir -p "$ANDROID_HOME/cmdline-tools"
-          curl -fsSL --retry 3 -o /tmp/android-tools.zip \
-            https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
-          echo '4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  /tmp/android-tools.zip' | sha256sum -c -
-          unzip -q /tmp/android-tools.zip -d "$ANDROID_HOME/cmdline-tools"
-          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
-          set +o pipefail
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
-          set -o pipefail
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
-            'platforms;android-37.2' 'build-tools;37.0.0' 'platform-tools'
 
       - name: 写入签名配置
         shell: bash

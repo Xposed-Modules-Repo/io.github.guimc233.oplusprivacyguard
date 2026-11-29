@@ -2,6 +2,8 @@
 
 ColorOS / realme UI 系统隐私、广告与应用列表上报拦截 Xposed 模块 (`io.github.guimc233.oplusprivacyguard`)。
 
+Github 仓库仅为 push mirror 仓库, 从 Github 对主分支进行的任何修改都会被覆盖
+
 ## 环境要求
 
 - ColorOS / realme UI（Android 12+）
