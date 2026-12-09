@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.guimc233.oplusprivacyguard"
         minSdk = 31
         targetSdk = 37
-        versionCode = 3
-        versionName = "2.1.0"
+        versionCode = 4
+        versionName = "2.1.1"
     }
 
     val keystorePropsFile = rootProject.file("keystore.properties")
