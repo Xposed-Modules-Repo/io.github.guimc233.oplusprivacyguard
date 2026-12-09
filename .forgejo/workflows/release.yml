@@ -1,9 +1,10 @@
-# Release 构建：推送 main、打 v* tag 或手动触发，产出 release APK。
+# Release 构建：推送 main、打版本 tag 或手动触发，产出 release APK 并推送到 Telegram。
 #
 # runner：android-jdk21 = 自建镜像 forgejo-android:jdk21（Temurin 21 + Android SDK + node/git），
 # 镜像内已预装 android-34~37.2 / build-tools 34.0.0~37.0.0 / platform-tools 与全部 license。
 # 签名：若配置了 Secrets（APKKEY_BASE64、APKKEY_PASSWORD、APKKEY_ALIAS），则使用固定签名；
 # 否则自动生成临时签名以保证首次 CI 可顺利产出可安装 APK。
+# 推送：若配置了 Secrets（TELEGRAM_TOKEN、TARGET_CHANNEL），则在产物收集后发送 APK 与说明到目标频道。
 name: release
 
 on:
@@ -12,6 +13,7 @@ on:
       - main
     tags:
       - 'v*'
+      - '[0-9]*-*'
   workflow_dispatch:
 
 jobs:
@@ -105,3 +107,49 @@ jobs:
             oplusprivacyguard-*-release.apk
             oplusprivacyguard-*-release.apk.sha256
           if-no-files-found: error
+
+      - name: 推送到 Telegram
+        shell: bash
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TARGET_CHANNEL: ${{ secrets.TARGET_CHANNEL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TELEGRAM_TOKEN:-}" ] || [ -z "${TARGET_CHANNEL:-}" ]; then
+            echo "未配置 TELEGRAM_TOKEN 或 TARGET_CHANNEL，跳过 Telegram 推送"
+            exit 0
+          fi
+
+          short=$(git rev-parse --short HEAD)
+          apk="oplusprivacyguard-$short-release.apk"
+          sha256_file="$apk.sha256"
+          test -f "$apk"
+          test -f "$sha256_file"
+
+          apk_sha256=$(awk '{print $1}' "$sha256_file")
+          commit_msg=$(git log -1 --pretty=%s)
+
+          caption=$(printf '%s\n%s\n%s\n%s\n\n%s\n\napk sha256: %s' \
+            "在开始使用前 你需要知道" \
+            "该项目可能会破坏一些系统功能" \
+            "并且需要你的设备已取得 root" \
+            "若不能接受 请勿使用" \
+            "$commit_msg" \
+            "$apk_sha256")
+
+          resp_file=$(mktemp)
+          trap 'rm -f "$resp_file"' EXIT
+
+          http_code=$(curl -sS -o "$resp_file" -w '%{http_code}' \
+            -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument" \
+            --form-string "chat_id=${TARGET_CHANNEL}" \
+            --form-string "caption=${caption}" \
+            -F "document=@${apk}")
+
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ] || ! grep -q '"ok":true' "$resp_file"; then
+            echo "Telegram 推送失败 (HTTP $http_code):" >&2
+            cat "$resp_file" >&2
+            echo >&2
+            exit 1
+          fi
+          echo "Telegram 推送成功: $apk"
