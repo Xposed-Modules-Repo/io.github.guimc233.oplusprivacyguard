@@ -2,6 +2,7 @@ package io.github.guimc233.oplusprivacyguard.ui.state
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,7 +60,12 @@ class AppUiState(
     }
 
     var approvedScopes by mutableStateOf<Set<String>>(emptySet())
+    var installedScopePackages by mutableStateOf<Set<String>>(ScopeCatalog.PACKAGE_NAMES)
     var runningProcessNames by mutableStateOf<Set<String>>(emptySet())
+
+    init {
+        refreshInstalledPackages()
+    }
 
     var currentPage by mutableIntStateOf(0)
     var showRestartDialog by mutableStateOf(false)
@@ -70,14 +76,23 @@ class AppUiState(
     val tabTitles: List<String> = listOf("全部", "埋点", "广告", "AI", "工具")
     val themeModeOptions: List<String> = listOf("跟随系统", "浅色", "深色", "动态配色")
 
+    val installedModuleCount: Int
+        get() = installedScopePackages.size
+
     val approvedModuleCount: Int
-        get() = ScopeCatalog.ALL.count { it.packageName in approvedScopes }
+        get() = ScopeCatalog.ALL.count {
+            it.packageName in installedScopePackages && it.packageName in approvedScopes
+        }
 
     val missingRequiredCount: Int
-        get() = ScopeCatalog.ALL.count { !it.optional && it.packageName !in approvedScopes }
+        get() = ScopeCatalog.ALL.count {
+            !it.optional &&
+                it.packageName in installedScopePackages &&
+                it.packageName !in approvedScopes
+        }
 
     val missingTotalCount: Int
-        get() = ScopeCatalog.ALL.size - approvedModuleCount
+        get() = installedModuleCount - approvedModuleCount
 
     val needsScopeFix: Boolean
         get() = service != null && missingRequiredCount > 0
@@ -118,9 +133,9 @@ class AppUiState(
 
     val scopesSummaryLine: String
         get() = if (service != null && missingTotalCount > 0) {
-            "$approvedModuleCount/${ScopeCatalog.ALL.size} 已授权 · 点击补全"
+            "$approvedModuleCount/$installedModuleCount 已授权 · 点击补全"
         } else {
-            "$approvedModuleCount/${ScopeCatalog.ALL.size} 已授权 · 活跃进程 ${runningProcessNames.size}"
+            "$approvedModuleCount/$installedModuleCount 已授权 · 活跃进程 ${runningProcessNames.size}"
         }
 
     val shizukuSummaryLine: String
@@ -196,6 +211,7 @@ class AppUiState(
     fun refreshAllState() {
         HitCountStore.reload(context)
         ShizukuHelper.refreshStatus()
+        refreshInstalledPackages()
         val currentService = service
         approvedScopes = currentService?.let { s ->
             runCatching { s.scope.toSet() }.getOrDefault(approvedScopes)
@@ -222,8 +238,37 @@ class AppUiState(
         }
     }
 
+    private fun isPackageInstalled(packageName: String): Boolean {
+        if (packageName == ScopeCatalog.ANDROID_PACKAGE) return true
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(0L),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(packageName, 0)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun refreshInstalledPackages(): Set<String> {
+        val installed = ScopeCatalog.ALL
+            .asSequence()
+            .map { it.packageName }
+            .filter { isPackageInstalled(it) }
+            .toSet()
+        installedScopePackages = installed
+        return installed
+    }
+
     fun requestMissingScopes() {
-        val missing = ScopeCatalog.ALL.map { it.packageName }.filter { it !in approvedScopes }
+        val installed = refreshInstalledPackages()
+        val missing = ScopeCatalog.ALL
+            .map { it.packageName }
+            .filter { it in installed && it !in approvedScopes }
         requestScopes(missing)
     }
 
@@ -241,8 +286,20 @@ class AppUiState(
             showMessage("作用域均已授权")
             return
         }
+        val installed = refreshInstalledPackages()
+        val available = packages.filter { it in installed }
+        if (available.isEmpty()) {
+            showMessage(
+                if (packages.size == 1) {
+                    "设备未安装该应用，已跳过申请"
+                } else {
+                    "设备上未安装待申请的应用"
+                },
+            )
+            return
+        }
         s.requestScope(
-            packages,
+            available,
             object : XposedService.OnScopeEventListener {
                 override fun onScopeRequestApproved(approved: List<String>) {
                     refreshAllState()
